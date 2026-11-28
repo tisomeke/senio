@@ -27,7 +27,7 @@ services:
       retries: 5
 
   minio:
-    image: quay.io/minio/minio:latest
+    image: pgsty/silo # use minio's fork
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
@@ -40,7 +40,7 @@ services:
     restart: always
 
   createbucket:
-    image: quay.io/minio/mc:latest
+    image: pgsty/silo # use minio's fork
     env_file:
       - .env
     depends_on:
