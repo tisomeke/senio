@@ -1,3 +1,5 @@
+import io
+import zipfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -21,6 +23,7 @@ from .models import Material, Report
 from .validation import (
     MAX_FILE_SIZE,
     FileValidationError,
+    validate_file_size,
     validate_uploaded_file,
 )
 
@@ -362,20 +365,103 @@ class MaterialFileRulesTests(SimpleTestCase):
 
 class FileValidationSizeTests(SimpleTestCase):
     def test_file_at_limit_is_allowed(self):
-        upload = SimpleNamespace(size=MAX_FILE_SIZE)
-
-        validate_uploaded_file(upload)
+        validate_file_size(MAX_FILE_SIZE)
 
     def test_file_below_limit_is_allowed(self):
-        upload = SimpleNamespace(size=1)
-
-        validate_uploaded_file(upload)
+        validate_file_size(1)
 
     def test_file_above_limit_is_rejected_with_reason(self):
-        upload = SimpleNamespace(size=MAX_FILE_SIZE + 1)
-
         with self.assertRaises(FileValidationError) as raised:
-            validate_uploaded_file(upload)
+            validate_file_size(MAX_FILE_SIZE + 1)
 
         self.assertIn("20 МиБ", raised.exception.message)
         self.assertIn(str(MAX_FILE_SIZE + 1), raised.exception.message)
+
+
+def make_office_archive(*entries):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name in entries:
+            archive.writestr(name, b"content")
+    return buffer.getvalue()
+
+
+def make_upload(name, content):
+    return SimpleUploadedFile(name, content)
+
+
+OLE2_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+
+
+class FileValidationFormatTests(SimpleTestCase):
+    def assert_allowed(self, name, content):
+        validate_uploaded_file(make_upload(name, content))
+
+    def assert_rejected(self, name, content, message_part):
+        with self.assertRaises(FileValidationError) as raised:
+            validate_uploaded_file(make_upload(name, content))
+
+        self.assertIn(message_part, raised.exception.message)
+
+    def test_allowed_formats_pass(self):
+        cases = {
+            "lecture.pdf": b"%PDF-1.4\n%%EOF",
+            "notes.txt": "Конспект лекции".encode(),
+            "photo.jpg": b"\xff\xd8\xff\xe0" + b"0" * 16,
+            "photo.jpeg": b"\xff\xd8\xff\xe0" + b"0" * 16,
+            "old.doc": OLE2_SIGNATURE + b"WordDocument" + b"\x00" * 16,
+            "old.ppt": OLE2_SIGNATURE + b"PowerPoint Document" + b"\x00" * 16,
+            "report.docx": make_office_archive(
+                "[Content_Types].xml",
+                "word/document.xml",
+            ),
+            "slides.pptx": make_office_archive(
+                "[Content_Types].xml",
+                "ppt/presentation.xml",
+            ),
+        }
+
+        for name, content in cases.items():
+            with self.subTest(name=name):
+                self.assert_allowed(name, content)
+
+    def test_extension_is_case_insensitive(self):
+        self.assert_allowed("LECTURE.PDF", b"%PDF-1.4\n%%EOF")
+
+    def test_unsupported_extension_is_rejected(self):
+        self.assert_rejected(
+            "archive.exe",
+            b"MZ" + b"\x00" * 16,
+            "Недопустимый формат файла",
+        )
+
+    def test_text_content_with_pdf_extension_is_rejected(self):
+        self.assert_rejected(
+            "fake.pdf",
+            "обычный текст".encode(),
+            "не соответствует расширению .pdf",
+        )
+
+    def test_pdf_content_with_txt_extension_is_rejected(self):
+        self.assert_rejected(
+            "fake.txt",
+            b"%PDF-1.4\n%%EOF",
+            "не соответствует расширению .txt",
+        )
+
+    def test_plain_zip_with_docx_extension_is_rejected(self):
+        self.assert_rejected(
+            "fake.docx",
+            make_office_archive("readme.txt"),
+            "Не удалось определить формат файла",
+        )
+
+    def test_binary_content_with_pdf_extension_is_rejected(self):
+        self.assert_rejected(
+            "fake.pdf",
+            b"\x00\x01\x02\x03",
+            "Не удалось определить формат файла",
+        )
+
+    def test_empty_file_is_rejected(self):
+        self.assert_rejected("empty.txt", b"", "Файл пуст")
