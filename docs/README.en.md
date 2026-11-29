@@ -135,6 +135,9 @@ service in `compose.yaml` plays that role: it runs
 - Credentials: `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD` from `.env`.
 - Endpoint for Django: `AWS_S3_ENDPOINT_URL=http://minio:9000`. Without it
   `django-storages` talks to the real AWS S3 and gets `403`.
+- Public endpoint for links: `AWS_S3_PUBLIC_ENDPOINT_URL`
+  (`http://localhost:9000` in the template). Signed URLs use it because a
+  browser cannot open `http://minio:9000`.
 - Bucket: `AWS_STORAGE_BUCKET_NAME` from `.env` (the template uses
   `senio-materials`); the one-shot `createbucket` service creates it with
   `mcli mb --ignore-existing`.
@@ -164,6 +167,26 @@ docker compose exec minio sh -c 'mcli alias set local http://127.0.0.1:9000 "$MI
 > [!WARNING]
 > `docker compose down -v` removes the `minio_data` volume together with
 > uploaded files, just like `postgres_data` with database data.
+
+### File delivery and preview
+
+Files are served only for materials with the `published` status:
+
+- `/materials/<id>/file/` — download: a signed URL with
+  `Content-Disposition: attachment`;
+- `/materials/<id>/preview/` — preview: `inline` for PDF, TXT, JPG, and
+  PNG; other formats, including DOC, DOCX, PPT, and PPTX, are downloaded.
+
+Both routes return `302` to a signed URL and do not proxy the file through
+Django. The link lifetime is set by `AWS_QUERYSTRING_EXPIRE` (300 seconds
+by default), and the response is marked `Cache-Control: private, no-store`.
+Unpublished materials and unknown identifiers return `404`.
+
+Check that a link is signed and points to the local storage:
+
+```bash
+docker compose exec -T web python manage.py shell -c "from django.core.files.storage import default_storage; print(default_storage.url('materials/test.pdf', expire=300))"
+```
 
 ### Stopping
 

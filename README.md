@@ -139,6 +139,9 @@ WIP
 - Логин и пароль: `MINIO_ROOT_USER` и `MINIO_ROOT_PASSWORD` из `.env`.
 - Эндпоинт для Django: `AWS_S3_ENDPOINT_URL=http://minio:9000`. Без него
   `django-storages` обращается к настоящему AWS S3 и получает `403`.
+- Публичный эндпоинт для ссылок: `AWS_S3_PUBLIC_ENDPOINT_URL`
+  (`http://localhost:9000` в шаблоне). По нему подписываются ссылки,
+  потому что браузер не может открыть `http://minio:9000`.
 - Bucket: `AWS_STORAGE_BUCKET_NAME` из `.env` (в шаблоне —
   `senio-materials`); его создаёт одноразовый сервис `createbucket`
   через `mcli mb --ignore-existing`.
@@ -170,6 +173,27 @@ docker compose exec minio sh -c 'mcli alias set local http://127.0.0.1:9000 "$MI
 > [!WARNING]
 > `docker compose down -v` удаляет volume `minio_data` вместе с
 > загруженными файлами, как и `postgres_data` с данными базы.
+
+### Выдача файлов и предпросмотр
+
+Файлы отдаются только для материалов в статусе `published`:
+
+- `/materials/<id>/file/` — скачивание: подписанная ссылка с
+  `Content-Disposition: attachment`;
+- `/materials/<id>/preview/` — предпросмотр: `inline` для PDF, TXT, JPG и
+  PNG; для остальных форматов, включая DOC, DOCX, PPT и PPTX, выдаётся
+  скачивание.
+
+Оба маршрута возвращают `302` на подписанный URL и не проксируют файл
+через Django. Время жизни ссылки задаёт `AWS_QUERYSTRING_EXPIRE` (по
+умолчанию 300 секунд), ответ помечен `Cache-Control: private, no-store`.
+Для неопубликованных материалов и несуществующих идентификаторов — `404`.
+
+Проверка, что ссылка подписывается и указывает на локальное хранилище:
+
+```bash
+docker compose exec -T web python manage.py shell -c "from django.core.files.storage import default_storage; print(default_storage.url('materials/test.pdf', expire=300))"
+```
 
 ### Остановка
 

@@ -1,0 +1,20 @@
+"""Public routes for material files."""
+
+from django.urls import path
+
+from . import views
+
+app_name = "materials"
+
+urlpatterns = [
+    path(
+        "materials/<int:pk>/file/",
+        views.material_download,
+        name="material-download",
+    ),
+    path(
+        "materials/<int:pk>/preview/",
+        views.material_preview,
+        name="material-preview",
+    ),
+]

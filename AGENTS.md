@@ -27,8 +27,11 @@ Actions (`.github/workflows/ci.yml`). В `README.md` есть описание
 `seed_catalog`.
 
 В приложении `materials` реализованы модели `Material` и `Report`,
-миграция, админка и тесты. Публичная загрузка файлов, авторизация, поиск,
-публичные страницы, процесс модерации и AI-функции не реализованы.
+миграция, админка и тесты. Публичные маршруты `/materials/<id>/file/` и
+`/materials/<id>/preview/` выдают подписанные ссылки на файлы
+опубликованных материалов. Публичная загрузка файлов, авторизация,
+поиск, страницы каталога и материала, процесс модерации и AI-функции не
+реализованы.
 
 Не представляй планы как реализованные возможности. Не утверждай, что
 существуют функции, которых нет в коде, и не приписывай репозиторию
@@ -38,8 +41,9 @@ Actions (`.github/workflows/ci.yml`). В `README.md` есть описание
 
 -   `README.md` — основная страница проекта: описание, стек,
     инструкция запуска для разработчиков.
--   `config/` — Django-проект (`settings.py`, `urls.py`, `asgi.py`,
-    `wsgi.py`).
+-   `config/` — Django-проект (`settings.py`, `settings_test.py`,
+    `urls.py`, `asgi.py`, `wsgi.py`); `settings_test.py` включает
+    `InMemoryStorage` для тестов.
 -   `catalog/` — приложение каталога: модели структуры (университет,
     институт, образовательная программа, дисциплина, запись учебного
     плана, справочник типов материалов), админка, миграции, тесты и
@@ -102,12 +106,25 @@ Actions (`.github/workflows/ci.yml`). В `README.md` есть описание
     (`pgsty/silo`, форк MinIO) в сервисе `minio`: S3 API на
     `http://minio:9000`, консоль на `http://localhost:9001`, данные в
     volume `minio_data`. Django использует
-    `storages.backends.s3.S3Storage` (path-style, presigned URL), только
+    `materials.storage.SignedURLStorage` (подкласс
+    `storages.backends.s3.S3Storage`, path-style, presigned URL), только
     если задан `AWS_STORAGE_BUCKET_NAME`; остальные параметры —
-    `AWS_*` из `.env.example`. Bucket создаёт сервис `createbucket`
+    `AWS_*` из `.env.example`. Подпись строится по
+    `AWS_S3_PUBLIC_ENDPOINT_URL`, потому что `http://minio:9000`
+    недоступен из браузера; операции с хранилищем идут по
+    `AWS_S3_ENDPOINT_URL`. Bucket создаёт сервис `createbucket`
     через `mcli`; `web` ждёт его успешного завершения. Клиент в образе
     называется `mcli`, `mc` — совместимый симлинк. Поставщик хранилища
     для эксплуатации не выбран (Q-006).
+-   Выдача файлов: маршруты `/materials/<id>/file/` и
+    `/materials/<id>/preview/` (`materials/views.py`, `materials/urls.py`)
+    отдают `302` на подписанный URL и доступны только для
+    `Material.Status.PUBLISHED`; иначе `404`. Ответ помечен
+    `Cache-Control: private, no-store`, время жизни ссылки —
+    `SIGNED_URL_EXPIRE_SECONDS` (300 с). Inline разрешён для PDF, TXT,
+    JPG и PNG (`materials/files.py`); для DOC, DOCX, PPT, PPTX и прочих
+    форматов выдаётся скачивание. Без S3 используется обычный
+    `MEDIA_URL`.
 -   Frontend (Vanilla JS, Tailwind CSS, HTMX) — запланирован
     в README, в коде отсутствует.
 -   Архитектурное направление (принято, в коде ещё не отражено):
@@ -142,8 +159,9 @@ Actions (`.github/workflows/ci.yml`). В `README.md` есть описание
     применение миграций к PostgreSQL;
 -   `docker compose run --rm web python manage.py check` — системные
     проверки Django;
--   `docker compose run --rm web python manage.py test` — тесты Django
-    (`catalog` и `materials`);
+-   `docker compose run --rm web python manage.py test
+    --settings=config.settings_test` — тесты Django (`catalog` и
+    `materials`); тестовые настройки хранят файлы в памяти, S3 не нужен;
 -   `docker compose run --rm web python manage.py seed_catalog` —
     идемпотентная загрузка демо-данных каталога;
 -   `docker compose run --rm web ruff check .` — линтинг
@@ -188,11 +206,14 @@ docker compose run --rm web python manage.py check    # проверка кон�
 ## 6. Тестирование и контроль качества
 
 Тесты приложений `catalog` и `materials` запускаются командой
-`python manage.py test`. Доступные проверки: тесты Django, линтеры
-(`ruff check .` для Python и actionlint для workflow-файлов, оба
-выполняются в CI) и `python manage.py check`. Пайплайн описан в
-`.github/workflows/ci.yml`. Тесты `materials` подменяют `STORAGES` на
-файловое хранилище, поэтому тестовый прогон не обращается к Silo.
+`python manage.py test --settings=config.settings_test`: эти настройки
+подменяют `STORAGES` на `InMemoryStorage`, поэтому прогон не обращается
+к Silo. Доступные проверки: тесты Django, линтеры (`ruff check .` для
+Python и actionlint для workflow-файлов, оба выполняются в CI) и
+`python manage.py check`. Пайплайн описан в
+`.github/workflows/ci.yml`. Тесты `materials` дополнительно подменяют
+`STORAGES` через `override_settings`, поэтому безопасны и при запуске без
+флага.
 
 При изменении кода:
 
