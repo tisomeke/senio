@@ -68,6 +68,7 @@
 * **Frontend**: Vanilla JS, Tailwind CSS, HTMX.
 * **Развертывание**: Docker.
 * **Данные**: PostgreSQL.
+* **Хранилище файлов**: S3-совместимое (Silo, форк MinIO), локально в Docker.
 
 ## Архитектура
 
@@ -126,9 +127,49 @@ WIP
 
 При успешном запуске отобразится страница Senio.
 
-### Локальное хранилище файлов (MinIO)
+### Локальное хранилище файлов (Silo)
 
+Файлы материалов хранятся в S3-совместимом объектном хранилище. Локально
+его роль выполняет сервис `minio` в `compose.yaml` — это
+[Silo](https://silo.pgsty.com/), форк MinIO от PGSTY с тем же S3 API,
+переменными `MINIO_*` и форматом данных.
 
+- S3 API: `http://localhost:9000`, из контейнеров — `http://minio:9000`.
+- Веб-консоль: `http://localhost:9001`.
+- Логин и пароль: `MINIO_ROOT_USER` и `MINIO_ROOT_PASSWORD` из `.env`.
+- Эндпоинт для Django: `AWS_S3_ENDPOINT_URL=http://minio:9000`. Без него
+  `django-storages` обращается к настоящему AWS S3 и получает `403`.
+- Bucket: `AWS_STORAGE_BUCKET_NAME` из `.env` (в шаблоне —
+  `senio-materials`); его создаёт одноразовый сервис `createbucket`
+  через `mcli mb --ignore-existing`.
+- Данные: volume `minio_data`.
+
+`config/settings.py` включает S3-хранилище для Django, только если задан
+`AWS_STORAGE_BUCKET_NAME`. Значения `AWS_ACCESS_KEY_ID` и
+`AWS_SECRET_ACCESS_KEY` должны совпадать с `MINIO_ROOT_USER` и
+`MINIO_ROOT_PASSWORD`, иначе Django не получит доступ к файлам. Без
+`AWS_STORAGE_BUCKET_NAME` приложение работает с локальным файловым
+хранилищем, а `createbucket` завершается без создания bucket.
+
+Проверка, что хранилище доступно и bucket создан:
+
+```bash
+docker compose exec minio sh -c 'mcli alias set local http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" && mcli ls local'
+```
+
+> [!NOTE]
+> В образе Silo клиент называется `mcli`; `mc` доступен только как
+> совместимый симлинк. Команды из документации MinIO нужно вызывать через
+> `mcli`.
+>
+> Конфигурация клиента хранится в `/tmp/.mc` внутри контейнера, поэтому
+> alias `local` нужно задавать в каждой команде или в каждом новом
+> контейнере. Без alias `mcli` не знает учётные данные и отвечает
+> `Access Denied`.
+
+> [!WARNING]
+> `docker compose down -v` удаляет volume `minio_data` вместе с
+> загруженными файлами, как и `postgres_data` с данными базы.
 
 ### Остановка
 

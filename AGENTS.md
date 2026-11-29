@@ -15,6 +15,11 @@ SENIO — студенческий проект для организации, �
 Actions (`.github/workflows/ci.yml`). В `README.md` есть описание
 проекта и инструкция запуска для разработчиков.
 
+В `compose.yaml` добавлены S3-совместимое хранилище Silo (образ
+`pgsty/silo`, форк MinIO) и одноразовый сервис `createbucket`, который
+создаёт bucket. Django подключается к хранилищу через `django-storages`,
+если задан `AWS_STORAGE_BUCKET_NAME` (`config/settings.py`).
+
 Добавлено приложение `catalog`: модели структуры каталога
 (университет, институт, образовательная программа, дисциплина, запись
 учебного плана), справочник типов материалов, миграции, админка с
@@ -42,8 +47,10 @@ Actions (`.github/workflows/ci.yml`). В `README.md` есть описание
 -   `materials/` — модели материалов и жалоб, миграция, админка и тесты.
 -   `manage.py` — утилита управления Django.
 -   `requirements.txt` — зависимости Python (Django 6.1,
-    psycopg2-binary, ruff).
--   `Dockerfile`, `compose.yaml`, `.dockerignore` — запуск в Docker.
+    psycopg2-binary, `django-storages[s3]`, boto3, ruff).
+-   `Dockerfile`, `compose.yaml`, `.dockerignore` — запуск в Docker;
+    `compose.yaml` описывает сервисы `web`, `db`, `minio` (Silo) и
+    одноразовый `createbucket`.
 -   `.env.example` — шаблон переменных окружения (секреты в git не
     хранить).
 -   `.github/workflows/ci.yml` — CI (GitHub Actions).
@@ -91,6 +98,16 @@ Actions (`.github/workflows/ci.yml`). В `README.md` есть описание
     заданы в настройках, имя базы, пользователь и пароль берутся из
     переменных окружения (`DB_NAME`, `DB_USER`, `DB_PASSWORD`,
     см. `.env.example`).
+-   Объектное хранилище: S3-совместимое, локально — Silo
+    (`pgsty/silo`, форк MinIO) в сервисе `minio`: S3 API на
+    `http://minio:9000`, консоль на `http://localhost:9001`, данные в
+    volume `minio_data`. Django использует
+    `storages.backends.s3.S3Storage` (path-style, presigned URL), только
+    если задан `AWS_STORAGE_BUCKET_NAME`; остальные параметры —
+    `AWS_*` из `.env.example`. Bucket создаёт сервис `createbucket`
+    через `mcli`; `web` ждёт его успешного завершения. Клиент в образе
+    называется `mcli`, `mc` — совместимый симлинк. Поставщик хранилища
+    для эксплуатации не выбран (Q-006).
 -   Frontend (Vanilla JS, Tailwind CSS, HTMX) — запланирован
     в README, в коде отсутствует.
 -   Архитектурное направление (принято, в коде ещё не отражено):
@@ -130,7 +147,11 @@ Actions (`.github/workflows/ci.yml`). В `README.md` есть описание
 -   `docker compose run --rm web python manage.py seed_catalog` —
     идемпотентная загрузка демо-данных каталога;
 -   `docker compose run --rm web ruff check .` — линтинг
-    Python-кода (конфигурация в `pyproject.toml`).
+    Python-кода (конфигурация в `pyproject.toml`);
+-   `docker compose exec minio sh -c 'mcli alias set local
+    http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" &&
+    mcli ls local'` — проверка хранилища и созданного bucket; alias нужен,
+    потому что конфигурация клиента хранится в `/tmp/.mc` контейнера.
 
 ```bash
 cp .env.example .env                                  # затем задай SECRET_KEY и DB_*
@@ -170,7 +191,8 @@ docker compose run --rm web python manage.py check    # проверка кон�
 `python manage.py test`. Доступные проверки: тесты Django, линтеры
 (`ruff check .` для Python и actionlint для workflow-файлов, оба
 выполняются в CI) и `python manage.py check`. Пайплайн описан в
-`.github/workflows/ci.yml`.
+`.github/workflows/ci.yml`. Тесты `materials` подменяют `STORAGES` на
+файловое хранилище, поэтому тестовый прогон не обращается к Silo.
 
 При изменении кода:
 
