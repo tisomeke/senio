@@ -4,9 +4,12 @@ The checks run before a material reaches moderation. They rely on the file
 content and size, not on the client-provided name or MIME type.
 """
 
+import hashlib
 import re
 import zipfile
 from pathlib import Path
+
+from .models import Material
 
 MAX_FILE_SIZE = 20 * 1024 * 1024
 MAX_FILE_SIZE_LABEL = "20 МиБ"
@@ -136,9 +139,32 @@ def validate_file_format(upload):
         )
 
 
+def file_sha256(upload):
+    """Return the SHA-256 hex digest of the upload content."""
+    upload.seek(0)
+    digest = hashlib.file_digest(upload, "sha256").hexdigest()
+    upload.seek(0)
+    return digest
+
+
+def validate_unique_file(upload):
+    """Reject an exact duplicate of an already uploaded file."""
+    digest = file_sha256(upload)
+    if Material.objects.filter(sha256=digest).exists():
+        raise FileValidationError(
+            "Файл с таким же содержимым уже загружен. "
+            "Загрузите другой файл или найдите существующий материал."
+        )
+    return digest
+
+
 def validate_uploaded_file(upload):
-    """Run all technical checks against an uploaded file."""
+    """Run all technical checks against an uploaded file.
+
+    Returns the SHA-256 digest so the caller can store it with the material.
+    """
     validate_file_size(upload.size)
     if upload.size == 0:
         raise FileValidationError("Файл пуст.")
     validate_file_format(upload)
+    return validate_unique_file(upload)

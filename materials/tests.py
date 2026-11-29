@@ -1,3 +1,4 @@
+import hashlib
 import io
 import zipfile
 from types import SimpleNamespace
@@ -23,6 +24,8 @@ from .models import Material, Report
 from .validation import (
     MAX_FILE_SIZE,
     FileValidationError,
+    file_sha256,
+    validate_file_format,
     validate_file_size,
     validate_uploaded_file,
 )
@@ -395,11 +398,11 @@ OLE2_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
 class FileValidationFormatTests(SimpleTestCase):
     def assert_allowed(self, name, content):
-        validate_uploaded_file(make_upload(name, content))
+        validate_file_format(make_upload(name, content))
 
     def assert_rejected(self, name, content, message_part):
         with self.assertRaises(FileValidationError) as raised:
-            validate_uploaded_file(make_upload(name, content))
+            validate_file_format(make_upload(name, content))
 
         self.assertIn(message_part, raised.exception.message)
 
@@ -464,4 +467,48 @@ class FileValidationFormatTests(SimpleTestCase):
         )
 
     def test_empty_file_is_rejected(self):
-        self.assert_rejected("empty.txt", b"", "Файл пуст")
+        with self.assertRaises(FileValidationError) as raised:
+            validate_uploaded_file(make_upload("empty.txt", b""))
+
+        self.assertIn("Файл пуст", raised.exception.message)
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class FileValidationDuplicateTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+        cls.content = b"%PDF-1.4 duplicate lecture"
+        Material.objects.create(
+            title="Existing lecture",
+            material_type=cls.material_type,
+            curriculum_entry=cls.entry,
+            file=SimpleUploadedFile("existing.pdf", cls.content),
+            sha256=hashlib.sha256(cls.content).hexdigest(),
+            rights_confirmed=True,
+        )
+
+    def test_file_sha256_matches_content(self):
+        upload = make_upload("lecture.pdf", self.content)
+
+        self.assertEqual(
+            file_sha256(upload),
+            hashlib.sha256(self.content).hexdigest(),
+        )
+        self.assertEqual(upload.read(), self.content)
+
+    def test_exact_duplicate_is_rejected_with_reason(self):
+        upload = make_upload("renamed.pdf", self.content)
+
+        with self.assertRaises(FileValidationError) as raised:
+            validate_uploaded_file(upload)
+
+        self.assertIn("таким же содержимым уже загружен", raised.exception.message)
+
+    def test_different_content_is_allowed(self):
+        content = b"%PDF-1.4 another lecture"
+        upload = make_upload("another.pdf", content)
+
+        digest = validate_uploaded_file(upload)
+
+        self.assertEqual(digest, hashlib.sha256(content).hexdigest())
