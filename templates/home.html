@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}Senio — учебные материалы{% endblock %}
+
+{% block content %}
+<h1>Senio</h1>
+<p>Библиотека учебных материалов, которыми делятся студенты.</p>
+
+{% if user.is_authenticated %}
+<p>Вы вошли как {{ user.username }}.</p>
+{% else %}
+<p>
+    <a href="{% url 'accounts:login' %}">Войдите</a> или
+    <a href="{% url 'accounts:signup' %}">зарегистрируйтесь</a>,
+    чтобы добавлять материалы.
+</p>
+{% endif %}
+{% endblock %}

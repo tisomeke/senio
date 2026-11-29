@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Регистрация — Senio{% endblock %}
+
+{% block content %}
+<h1>Регистрация</h1>
+
+<form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    {% if request.GET.next %}
+    <input type="hidden" name="next" value="{{ request.GET.next }}">
+    {% endif %}
+    <button type="submit">Зарегистрироваться</button>
+</form>
+
+<p>
+    Уже есть аккаунт?
+    <a href="{% url 'accounts:login' %}">Войдите</a>.
+</p>
+{% endblock %}
