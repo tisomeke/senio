@@ -123,6 +123,28 @@ The project is currently at an early stage of development.
 
 If the application starts successfully, the Senio page will be displayed.
 
+### Admin panel
+
+The Django admin is available at
+[http://localhost:8000/admin/](http://localhost:8000/admin/). To sign in,
+create a superuser:
+
+```bash
+docker compose run --rm web python manage.py createsuperuser
+```
+
+The command asks for a username, email, and password. The password is not
+displayed while typing. Then sign in at `/admin/` with these credentials:
+a superuser can manage the catalog, materials, and reports.
+
+Change an administrator password:
+
+```bash
+docker compose run --rm web python manage.py changepassword <username>
+```
+
+Replace `<username>` with the user name.
+
 ### Local file storage (Silo)
 
 Material files live in an S3-compatible object storage. Locally the `minio`
