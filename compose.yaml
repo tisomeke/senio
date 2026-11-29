@@ -11,6 +11,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      createbucket:
+        condition: service_completed_successfully
   db:
     image: postgres:18-alpine
     environment:
@@ -27,7 +29,7 @@ services:
       retries: 5
 
   minio:
-    image: pgsty/silo # use minio's fork
+    image: pgsty/silo
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
@@ -40,16 +42,22 @@ services:
     restart: always
 
   createbucket:
-    image: pgsty/silo # use minio's fork
+    image: pgsty/silo
     env_file:
       - .env
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
     depends_on:
       minio:
         condition: service_started
     entrypoint: >
-      /bin/sh -c " until mc alias set local http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD; do
-        echo 'waiting for minio'; sleep 2;
-      done && mc mb --ignore-existing local/$$AWS_STORAGE_BUCKET_NAME "
+      /bin/sh -c " if [ -z \"$$AWS_STORAGE_BUCKET_NAME\" ]; then
+        echo 'AWS_STORAGE_BUCKET_NAME is empty, skipping bucket creation';
+        exit 0;
+      fi; until mcli alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\"; do
+        echo 'waiting for silo'; sleep 2;
+      done; mcli mb --ignore-existing \"local/$$AWS_STORAGE_BUCKET_NAME\" "
     restart: "no"
 
 volumes:
