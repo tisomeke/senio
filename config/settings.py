@@ -122,7 +122,41 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 
+# Local file storage, used only when S3 storage is not configured.
+MEDIA_URL = "media/"
+MEDIA_ROOT = BASE_DIR / "media"
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# Object storage. Enabled only when a bucket is configured.
+if os.environ.get("AWS_STORAGE_BUCKET_NAME"):
+    INSTALLED_APPS += ["storages"]
+    STORAGES = {
+        "default": {"BACKEND": "materials.storage.SignedURLStorage"},
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+    AWS_STORAGE_BUCKET_NAME = os.environ["AWS_STORAGE_BUCKET_NAME"]
+    AWS_ACCESS_KEY_ID = os.environ.get("AWS_ACCESS_KEY_ID")
+    AWS_SECRET_ACCESS_KEY = os.environ.get("AWS_SECRET_ACCESS_KEY")
+    AWS_S3_REGION_NAME = os.environ.get("AWS_S3_REGION_NAME") or None
+    AWS_S3_ENDPOINT_URL = os.environ.get("AWS_S3_ENDPOINT_URL") or None
+    # Browser-reachable endpoint for signed URLs. In Docker the internal
+    # host name (minio) is not resolvable from the host machine.
+    AWS_S3_PUBLIC_ENDPOINT_URL = (
+        os.environ.get("AWS_S3_PUBLIC_ENDPOINT_URL") or None
+    )
+
+    AWS_S3_ADDRESSING_STYLE = "path"
+
+    AWS_DEFAULT_ACL = None
+    AWS_QUERYSTRING_AUTH = True
+    # Signed links are short-lived: a leaked URL expires quickly.
+    AWS_QUERYSTRING_EXPIRE = int(
+        os.environ.get("AWS_QUERYSTRING_EXPIRE", "300")
+    )
+    AWS_S3_FILE_OVERWRITE = False

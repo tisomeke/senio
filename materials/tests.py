@@ -1,7 +1,10 @@
+from types import SimpleNamespace
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db.models import ProtectedError
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from catalog.models import (
@@ -13,6 +16,7 @@ from catalog.models import (
     University,
 )
 
+from .files import download_filename, preview_content_type
 from .models import Material, Report
 
 TEST_STORAGES = {
@@ -176,3 +180,176 @@ class MaterialAdminTests(CatalogFixtureMixin, TestCase):
             with self.subTest(url_name=url_name):
                 response = self.client.get(reverse(url_name))
                 self.assertEqual(response.status_code, 200)
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class MaterialFileAccessTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+        cls.published = cls.create_material(
+            title="Published lecture",
+            filename="lecture.pdf",
+            original_name="Lecture 1.pdf",
+            status=Material.Status.PUBLISHED,
+        )
+        cls.pending = cls.create_material(
+            title="Pending lecture",
+            filename="pending.pdf",
+            status=Material.Status.PENDING,
+        )
+        cls.rejected = cls.create_material(
+            title="Rejected lecture",
+            filename="rejected.pdf",
+            status=Material.Status.REJECTED,
+        )
+        cls.office = cls.create_material(
+            title="Office notes",
+            filename="notes.docx",
+            original_name="notes.docx",
+            status=Material.Status.PUBLISHED,
+        )
+
+    @classmethod
+    def create_material(cls, *, title, filename, status, original_name=""):
+        return Material.objects.create(
+            title=title,
+            material_type=cls.material_type,
+            curriculum_entry=cls.entry,
+            file=SimpleUploadedFile(
+                filename,
+                b"test file",
+                content_type="application/octet-stream",
+            ),
+            original_name=original_name,
+            status=status,
+            rights_confirmed=True,
+        )
+
+    def test_download_redirects_to_signed_url(self):
+        with patch(
+            "materials.views._signed_file_url",
+            return_value="http://localhost:9000/bucket/key?sig=1",
+        ) as signed_url:
+            response = self.client.get(
+                reverse(
+                    "materials:material-download",
+                    args=[self.published.pk],
+                )
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            response["Location"],
+            "http://localhost:9000/bucket/key?sig=1",
+        )
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertTrue(signed_url.call_args.kwargs["as_attachment"])
+
+    def test_preview_requests_inline_pdf(self):
+        with patch(
+            "materials.views._signed_file_url",
+            return_value="http://localhost:9000/preview?sig=1",
+        ) as signed_url:
+            response = self.client.get(
+                reverse(
+                    "materials:material-preview",
+                    args=[self.published.pk],
+                )
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(signed_url.call_args.kwargs["as_attachment"])
+        self.assertEqual(
+            signed_url.call_args.kwargs["content_type"],
+            "application/pdf",
+        )
+
+    def test_preview_falls_back_to_download_for_office_files(self):
+        with patch(
+            "materials.views._signed_file_url",
+            return_value="http://localhost:9000/download?sig=1",
+        ) as signed_url:
+            response = self.client.get(
+                reverse(
+                    "materials:material-preview",
+                    args=[self.office.pk],
+                )
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(signed_url.call_args.kwargs["as_attachment"])
+        self.assertNotIn("content_type", signed_url.call_args.kwargs)
+
+    def test_unpublished_materials_are_not_available(self):
+        for material in (self.pending, self.rejected):
+            for url_name in (
+                "materials:material-download",
+                "materials:material-preview",
+            ):
+                with self.subTest(
+                    status=material.status,
+                    url_name=url_name,
+                ):
+                    response = self.client.get(
+                        reverse(url_name, args=[material.pk])
+                    )
+                    self.assertEqual(response.status_code, 404)
+
+    def test_missing_material_returns_404(self):
+        response = self.client.get(
+            reverse("materials:material-download", args=[999999])
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+
+class MaterialFileRulesTests(SimpleTestCase):
+    def test_preview_content_type_allowlist(self):
+        cases = {
+            "materials/a.pdf": "application/pdf",
+            "materials/a.PDF": "application/pdf",
+            "materials/a.txt": "text/plain",
+            "materials/a.jpg": "image/jpeg",
+            "materials/a.jpeg": "image/jpeg",
+            "materials/a.png": "image/png",
+            "materials/a.docx": None,
+            "materials/a.ppt": None,
+            "materials/a.pptx": None,
+            "materials/a.svg": None,
+        }
+
+        for name, expected in cases.items():
+            with self.subTest(name=name):
+                material = SimpleNamespace(
+                    file=SimpleNamespace(name=name),
+                    original_name="",
+                )
+                self.assertEqual(
+                    preview_content_type(material),
+                    expected,
+                )
+
+    def test_download_filename_uses_original_name(self):
+        material = SimpleNamespace(
+            file=SimpleNamespace(name="materials/abc.pdf"),
+            original_name="Lecture 1.pdf",
+        )
+
+        self.assertEqual(download_filename(material), "Lecture 1.pdf")
+
+    def test_download_filename_strips_paths_and_control_characters(self):
+        material = SimpleNamespace(
+            file=SimpleNamespace(name="materials/abc.pdf"),
+            original_name="../../bad\r\nname.pdf",
+        )
+
+        self.assertEqual(download_filename(material), "badname.pdf")
+
+    def test_download_filename_falls_back_to_stored_name(self):
+        material = SimpleNamespace(
+            file=SimpleNamespace(name="materials/abc.pdf"),
+            original_name="",
+        )
+
+        self.assertEqual(download_filename(material), "abc.pdf")
