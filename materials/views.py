@@ -1,7 +1,8 @@
-"""Delivery of published material files through signed storage URLs."""
+"""Material pages and delivery of published files through signed URLs."""
 
+from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseRedirect
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, render
 from django.views.decorators.http import require_GET
 from storages.backends.s3 import S3Storage
 
@@ -51,6 +52,12 @@ def _redirect(url):
 def material_download(request, pk):
     material = _get_published_material(pk)
     return _redirect(_signed_file_url(material, as_attachment=True))
+
+
+@login_required
+def material_upload(request):
+    """Access gate for the future upload form (US-04)."""
+    return render(request, "materials/upload_placeholder.html")
 
 
 @require_GET

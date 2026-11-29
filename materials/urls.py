@@ -8,6 +8,11 @@ app_name = "materials"
 
 urlpatterns = [
     path(
+        "materials/upload/",
+        views.material_upload,
+        name="material-upload",
+    ),
+    path(
         "materials/<int:pk>/file/",
         views.material_download,
         name="material-download",
