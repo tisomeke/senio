@@ -18,6 +18,11 @@ from catalog.models import (
 
 from .files import download_filename, preview_content_type
 from .models import Material, Report
+from .validation import (
+    MAX_FILE_SIZE,
+    FileValidationError,
+    validate_uploaded_file,
+)
 
 TEST_STORAGES = {
     "default": {
@@ -353,3 +358,24 @@ class MaterialFileRulesTests(SimpleTestCase):
         )
 
         self.assertEqual(download_filename(material), "abc.pdf")
+
+
+class FileValidationSizeTests(SimpleTestCase):
+    def test_file_at_limit_is_allowed(self):
+        upload = SimpleNamespace(size=MAX_FILE_SIZE)
+
+        validate_uploaded_file(upload)
+
+    def test_file_below_limit_is_allowed(self):
+        upload = SimpleNamespace(size=1)
+
+        validate_uploaded_file(upload)
+
+    def test_file_above_limit_is_rejected_with_reason(self):
+        upload = SimpleNamespace(size=MAX_FILE_SIZE + 1)
+
+        with self.assertRaises(FileValidationError) as raised:
+            validate_uploaded_file(upload)
+
+        self.assertIn("20 МиБ", raised.exception.message)
+        self.assertIn(str(MAX_FILE_SIZE + 1), raised.exception.message)
