@@ -524,3 +524,83 @@ class FileValidationDuplicateTests(CatalogFixtureMixin, TestCase):
         digest = validate_uploaded_file(upload)
 
         self.assertEqual(digest, hashlib.sha256(content).hexdigest())
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class FileValidationEndToEndTests(TestCase):
+    """The full check runs without a real S3 storage."""
+
+    def test_allowed_formats_pass_full_validation(self):
+        cases = {
+            "lecture.pdf": b"%PDF-1.4\n%%EOF",
+            "notes.txt": "Конспект лекции".encode(),
+            "photo.jpg": b"\xff\xd8\xff\xe0" + b"0" * 16,
+            "photo.jpeg": b"\xff\xd8\xff\xe0" + b"0" * 16,
+            "old.doc": OLE2_SIGNATURE + b"WordDocument" + b"\x00" * 16,
+            "old.ppt": OLE2_SIGNATURE + b"PowerPoint Document" + b"\x00" * 16,
+            "report.docx": make_office_archive("word/document.xml"),
+            "slides.pptx": make_office_archive("ppt/presentation.xml"),
+        }
+
+        for name, content in cases.items():
+            with self.subTest(name=name):
+                digest = validate_uploaded_file(make_upload(name, content))
+                self.assertEqual(
+                    digest,
+                    hashlib.sha256(content).hexdigest(),
+                )
+
+    def test_oversized_upload_is_rejected(self):
+        upload = SimpleNamespace(size=MAX_FILE_SIZE + 1, name="big.pdf")
+
+        with self.assertRaises(FileValidationError) as raised:
+            validate_uploaded_file(upload)
+
+        self.assertEqual(raised.exception.code, FileValidationError.TOO_LARGE)
+
+    def test_office_archive_with_wrong_extension_is_rejected(self):
+        upload = make_upload(
+            "slides.pptx",
+            make_office_archive("word/document.xml"),
+        )
+
+        with self.assertRaises(FileValidationError) as raised:
+            validate_uploaded_file(upload)
+
+        self.assertEqual(
+            raised.exception.code,
+            FileValidationError.EXTENSION_MISMATCH,
+        )
+        self.assertIn("DOCX", raised.exception.message)
+
+    def test_ole2_without_known_stream_is_rejected(self):
+        upload = make_upload(
+            "fake.doc",
+            OLE2_SIGNATURE + b"\x00" * 16,
+        )
+
+        with self.assertRaises(FileValidationError) as raised:
+            validate_uploaded_file(upload)
+
+        self.assertEqual(
+            raised.exception.code,
+            FileValidationError.UNKNOWN_FORMAT,
+        )
+
+    def test_text_with_control_characters_is_rejected(self):
+        upload = make_upload("notes.txt", b"text\x01")
+
+        with self.assertRaises(FileValidationError) as raised:
+            validate_uploaded_file(upload)
+
+        self.assertEqual(
+            raised.exception.code,
+            FileValidationError.UNKNOWN_FORMAT,
+        )
+
+    def test_utf8_bom_text_is_allowed(self):
+        content = "\ufeffТекст лекции".encode()
+
+        digest = validate_uploaded_file(make_upload("notes.txt", content))
+
+        self.assertEqual(digest, hashlib.sha256(content).hexdigest())
