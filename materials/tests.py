@@ -377,6 +377,10 @@ class FileValidationSizeTests(SimpleTestCase):
         with self.assertRaises(FileValidationError) as raised:
             validate_file_size(MAX_FILE_SIZE + 1)
 
+        self.assertEqual(
+            raised.exception.code,
+            FileValidationError.TOO_LARGE,
+        )
         self.assertIn("20 МиБ", raised.exception.message)
         self.assertIn(str(MAX_FILE_SIZE + 1), raised.exception.message)
 
@@ -400,10 +404,11 @@ class FileValidationFormatTests(SimpleTestCase):
     def assert_allowed(self, name, content):
         validate_file_format(make_upload(name, content))
 
-    def assert_rejected(self, name, content, message_part):
+    def assert_rejected(self, name, content, message_part, code):
         with self.assertRaises(FileValidationError) as raised:
             validate_file_format(make_upload(name, content))
 
+        self.assertEqual(raised.exception.code, code)
         self.assertIn(message_part, raised.exception.message)
 
     def test_allowed_formats_pass(self):
@@ -436,6 +441,7 @@ class FileValidationFormatTests(SimpleTestCase):
             "archive.exe",
             b"MZ" + b"\x00" * 16,
             "Недопустимый формат файла",
+            FileValidationError.UNSUPPORTED_EXTENSION,
         )
 
     def test_text_content_with_pdf_extension_is_rejected(self):
@@ -443,6 +449,7 @@ class FileValidationFormatTests(SimpleTestCase):
             "fake.pdf",
             "обычный текст".encode(),
             "не соответствует расширению .pdf",
+            FileValidationError.EXTENSION_MISMATCH,
         )
 
     def test_pdf_content_with_txt_extension_is_rejected(self):
@@ -450,6 +457,7 @@ class FileValidationFormatTests(SimpleTestCase):
             "fake.txt",
             b"%PDF-1.4\n%%EOF",
             "не соответствует расширению .txt",
+            FileValidationError.EXTENSION_MISMATCH,
         )
 
     def test_plain_zip_with_docx_extension_is_rejected(self):
@@ -457,6 +465,7 @@ class FileValidationFormatTests(SimpleTestCase):
             "fake.docx",
             make_office_archive("readme.txt"),
             "Не удалось определить формат файла",
+            FileValidationError.UNKNOWN_FORMAT,
         )
 
     def test_binary_content_with_pdf_extension_is_rejected(self):
@@ -464,12 +473,14 @@ class FileValidationFormatTests(SimpleTestCase):
             "fake.pdf",
             b"\x00\x01\x02\x03",
             "Не удалось определить формат файла",
+            FileValidationError.UNKNOWN_FORMAT,
         )
 
     def test_empty_file_is_rejected(self):
         with self.assertRaises(FileValidationError) as raised:
             validate_uploaded_file(make_upload("empty.txt", b""))
 
+        self.assertEqual(raised.exception.code, FileValidationError.EMPTY)
         self.assertIn("Файл пуст", raised.exception.message)
 
 
@@ -503,6 +514,7 @@ class FileValidationDuplicateTests(CatalogFixtureMixin, TestCase):
         with self.assertRaises(FileValidationError) as raised:
             validate_uploaded_file(upload)
 
+        self.assertEqual(raised.exception.code, FileValidationError.DUPLICATE)
         self.assertIn("таким же содержимым уже загружен", raised.exception.message)
 
     def test_different_content_is_allowed(self):

@@ -46,11 +46,23 @@ _BINARY_CONTROL_CHARACTERS = re.compile(r"[\x00-\x08\x0b\x0e-\x1f\x7f]")
 
 
 class FileValidationError(Exception):
-    """Raised when an uploaded file violates technical requirements."""
+    """Raised when an uploaded file violates technical requirements.
 
-    def __init__(self, message):
+    ``code`` is a stable machine-readable reason; ``message`` is the text
+    shown to the student.
+    """
+
+    TOO_LARGE = "too_large"
+    EMPTY = "empty"
+    UNSUPPORTED_EXTENSION = "unsupported_extension"
+    UNKNOWN_FORMAT = "unknown_format"
+    EXTENSION_MISMATCH = "extension_mismatch"
+    DUPLICATE = "duplicate"
+
+    def __init__(self, message, code):
         super().__init__(message)
         self.message = message
+        self.code = code
 
 
 def validate_file_size(size):
@@ -58,7 +70,8 @@ def validate_file_size(size):
     if size > MAX_FILE_SIZE:
         raise FileValidationError(
             f"Файл больше {MAX_FILE_SIZE_LABEL}: "
-            f"{size} байт при допустимых {MAX_FILE_SIZE}."
+            f"{size} байт при допустимых {MAX_FILE_SIZE}.",
+            FileValidationError.TOO_LARGE,
         )
 
 
@@ -123,19 +136,22 @@ def validate_file_format(upload):
     if expected is None:
         allowed = ", ".join(FORMAT_LABELS.values())
         raise FileValidationError(
-            f"Недопустимый формат файла. Разрешены: {allowed}."
+            f"Недопустимый формат файла. Разрешены: {allowed}.",
+            FileValidationError.UNSUPPORTED_EXTENSION,
         )
 
     actual = detect_file_format(upload)
     if actual is None:
         raise FileValidationError(
             "Не удалось определить формат файла: содержимое не "
-            "соответствует разрешённым форматам."
+            "соответствует разрешённым форматам.",
+            FileValidationError.UNKNOWN_FORMAT,
         )
     if actual != expected:
         raise FileValidationError(
             f"Содержимое файла не соответствует расширению {extension}: "
-            f"фактический формат - {FORMAT_LABELS[actual]}."
+            f"фактический формат - {FORMAT_LABELS[actual]}.",
+            FileValidationError.EXTENSION_MISMATCH,
         )
 
 
@@ -153,7 +169,8 @@ def validate_unique_file(upload):
     if Material.objects.filter(sha256=digest).exists():
         raise FileValidationError(
             "Файл с таким же содержимым уже загружен. "
-            "Загрузите другой файл или найдите существующий материал."
+            "Загрузите другой файл или найдите существующий материал.",
+            FileValidationError.DUPLICATE,
         )
     return digest
 
@@ -165,6 +182,9 @@ def validate_uploaded_file(upload):
     """
     validate_file_size(upload.size)
     if upload.size == 0:
-        raise FileValidationError("Файл пуст.")
+        raise FileValidationError(
+            "Файл пуст.",
+            FileValidationError.EMPTY,
+        )
     validate_file_format(upload)
     return validate_unique_file(upload)
