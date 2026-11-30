@@ -153,6 +153,60 @@ class MaterialModelTests(CatalogFixtureMixin, TestCase):
 
         self.material.full_clean()
 
+    def test_publish_moves_pending_to_published(self):
+        self.material.publish()
+
+        self.material.refresh_from_db()
+        self.assertEqual(self.material.status, Material.Status.PUBLISHED)
+        self.assertIsNotNone(self.material.published_at)
+
+    def test_publish_clears_rejection_reason(self):
+        self.material.rejection_reason = "Старая причина"
+
+        self.material.publish()
+
+        self.material.refresh_from_db()
+        self.assertEqual(self.material.rejection_reason, "")
+
+    def test_publish_rejects_non_pending_material(self):
+        self.material.reject("Дубликат")
+
+        with self.assertRaises(ValidationError):
+            self.material.publish()
+
+    def test_published_status_cannot_be_saved_directly(self):
+        self.material.status = Material.Status.PUBLISHED
+
+        with self.assertRaises(ValidationError):
+            self.material.save()
+
+    def test_material_cannot_be_created_as_published(self):
+        with self.assertRaises(ValidationError):
+            Material.objects.create(
+                title="Sneaky lecture",
+                material_type=self.material_type,
+                curriculum_entry=self.entry,
+                file=SimpleUploadedFile(
+                    "sneaky.pdf",
+                    b"%PDF-1.4 sneaky",
+                ),
+                rights_confirmed=True,
+                status=Material.Status.PUBLISHED,
+            )
+
+    def test_reject_requires_reason(self):
+        with self.assertRaises(ValidationError):
+            self.material.reject("   ")
+
+    def test_published_material_can_be_edited(self):
+        self.material.publish()
+
+        self.material.title = "Databases lecture 2"
+        self.material.save()
+
+        self.material.refresh_from_db()
+        self.assertEqual(self.material.title, "Databases lecture 2")
+
     def test_str_methods(self):
         report = Report.objects.create(
             material=self.material,
@@ -188,7 +242,7 @@ class MaterialAdminTests(CatalogFixtureMixin, TestCase):
             uploaded_by=cls.admin_user,
             rights_confirmed=True,
         )
-        Material.objects.create(
+        cls.published = Material.objects.create(
             title="Published lecture",
             material_type=cls.material_type,
             curriculum_entry=cls.entry,
@@ -199,8 +253,8 @@ class MaterialAdminTests(CatalogFixtureMixin, TestCase):
             ),
             uploaded_by=cls.admin_user,
             rights_confirmed=True,
-            status=Material.Status.PUBLISHED,
         )
+        cls.published.publish()
 
     def setUp(self):
         self.client.force_login(self.admin_user)
@@ -265,13 +319,13 @@ class MaterialAdminTests(CatalogFixtureMixin, TestCase):
         self.assertIsNotNone(self.pending.published_at)
 
     def test_approve_action_skips_not_pending(self):
-        published = Material.objects.get(title="Published lecture")
+        published_at = self.published.published_at
 
-        self.run_action("approve_materials", published.pk)
+        self.run_action("approve_materials", self.published.pk)
 
-        published.refresh_from_db()
-        self.assertEqual(published.status, Material.Status.PUBLISHED)
-        self.assertIsNone(published.published_at)
+        self.published.refresh_from_db()
+        self.assertEqual(self.published.status, Material.Status.PUBLISHED)
+        self.assertEqual(self.published.published_at, published_at)
 
     def test_reject_action_shows_reason_form(self):
         response = self.run_action("reject_materials", self.pending.pk)
@@ -393,7 +447,7 @@ class MaterialFileAccessTests(CatalogFixtureMixin, TestCase):
 
     @classmethod
     def create_material(cls, *, title, filename, status, original_name=""):
-        return Material.objects.create(
+        material = Material.objects.create(
             title=title,
             material_type=cls.material_type,
             curriculum_entry=cls.entry,
@@ -403,9 +457,13 @@ class MaterialFileAccessTests(CatalogFixtureMixin, TestCase):
                 content_type="application/octet-stream",
             ),
             original_name=original_name,
-            status=status,
             rights_confirmed=True,
         )
+        if status == Material.Status.PUBLISHED:
+            material.publish()
+        elif status == Material.Status.REJECTED:
+            material.reject("Причина отклонения")
+        return material
 
     def test_download_redirects_to_signed_url(self):
         with patch(

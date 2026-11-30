@@ -2,7 +2,6 @@ from django import forms
 from django.contrib import admin, messages
 from django.shortcuts import render
 from django.urls import path
-from django.utils import timezone
 from django.utils.html import format_html
 
 from .extraction import extract_text
@@ -143,11 +142,10 @@ class MaterialAdmin(admin.ModelAdmin):
     @admin.action(description="Одобрить и опубликовать")
     def approve_materials(self, request, queryset):
         pending = queryset.filter(status=Material.Status.PENDING)
-        updated = pending.update(
-            status=Material.Status.PUBLISHED,
-            published_at=timezone.now(),
-            rejection_reason="",
-        )
+        updated = 0
+        for material in pending:
+            material.publish()
+            updated += 1
         skipped = queryset.exclude(status=Material.Status.PENDING).count()
         self.message_user(
             request,
@@ -176,11 +174,11 @@ class MaterialAdmin(admin.ModelAdmin):
         if request.POST.get("post"):
             form = RejectMaterialForm(request.POST)
             if form.is_valid():
-                updated = pending.update(
-                    status=Material.Status.REJECTED,
-                    rejection_reason=form.cleaned_data["reason"],
-                    published_at=None,
-                )
+                reason = form.cleaned_data["reason"]
+                updated = 0
+                for material in pending:
+                    material.reject(reason)
+                    updated += 1
                 self.message_user(
                     request,
                     f"Отклонено материалов: {updated}.",
