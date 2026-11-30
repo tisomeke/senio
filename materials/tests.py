@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db.models import ProtectedError
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -131,6 +132,20 @@ class MaterialModelTests(CatalogFixtureMixin, TestCase):
 
         self.assertFalse(Report.objects.filter(pk=report.pk).exists())
 
+    def test_rejected_material_requires_reason(self):
+        self.material.status = Material.Status.REJECTED
+
+        with self.assertRaises(ValidationError) as raised:
+            self.material.full_clean()
+
+        self.assertIn("rejection_reason", raised.exception.message_dict)
+
+    def test_rejected_material_accepts_reason(self):
+        self.material.status = Material.Status.REJECTED
+        self.material.rejection_reason = "Дубликат"
+
+        self.material.full_clean()
+
     def test_str_methods(self):
         report = Report.objects.create(
             material=self.material,
@@ -220,6 +235,89 @@ class MaterialAdminTests(CatalogFixtureMixin, TestCase):
         response = self.client.get(
             reverse("admin:materials_material_moderation")
         )
+
+        self.assertEqual(response.status_code, 302)
+
+    def run_action(self, action, *pks, **extra):
+        data = {
+            "action": action,
+            "_selected_action": [pk for pk in pks],
+            **extra,
+        }
+        return self.client.post(
+            reverse("admin:materials_material_changelist"),
+            data,
+        )
+
+    def test_approve_action_publishes_pending(self):
+        response = self.run_action("approve_materials", self.pending.pk)
+
+        self.assertEqual(response.status_code, 302)
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.status, Material.Status.PUBLISHED)
+        self.assertIsNotNone(self.pending.published_at)
+
+    def test_approve_action_skips_not_pending(self):
+        published = Material.objects.get(title="Published lecture")
+
+        self.run_action("approve_materials", published.pk)
+
+        published.refresh_from_db()
+        self.assertEqual(published.status, Material.Status.PUBLISHED)
+        self.assertIsNone(published.published_at)
+
+    def test_reject_action_shows_reason_form(self):
+        response = self.run_action("reject_materials", self.pending.pk)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Причина отклонения")
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.status, Material.Status.PENDING)
+
+    def test_reject_action_requires_reason(self):
+        response = self.run_action(
+            "reject_materials",
+            self.pending.pk,
+            post="yes",
+            reason="   ",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Укажите причину отклонения")
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.status, Material.Status.PENDING)
+
+    def test_reject_action_saves_reason(self):
+        response = self.run_action(
+            "reject_materials",
+            self.pending.pk,
+            post="yes",
+            reason="Файл не относится к дисциплине",
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.status, Material.Status.REJECTED)
+        self.assertEqual(
+            self.pending.rejection_reason,
+            "Файл не относится к дисциплине",
+        )
+
+    def test_status_is_readonly_in_change_form(self):
+        response = self.client.get(
+            reverse(
+                "admin:materials_material_change",
+                args=[self.pending.pk],
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'name="status"')
+
+    def test_actions_require_staff(self):
+        self.client.logout()
+
+        response = self.run_action("approve_materials", self.pending.pk)
 
         self.assertEqual(response.status_code, 302)
 

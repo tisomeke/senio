@@ -2,6 +2,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from catalog.models import CurriculumEntry, MaterialType
@@ -68,6 +69,13 @@ class Material(models.Model):
             models.Index(fields=("curriculum_entry", "status")),
             models.Index(fields=("material_type", "status")),
         )
+
+    def clean(self):
+        super().clean()
+        if self.status == self.Status.REJECTED and not self.rejection_reason.strip():
+            raise ValidationError(
+                {"rejection_reason": "Укажите причину отклонения."}
+            )
 
     def __str__(self):
         return f"{self.title} ({self.get_status_display()})"

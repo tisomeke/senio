@@ -1,7 +1,26 @@
-from django.contrib import admin
+from django import forms
+from django.contrib import admin, messages
+from django.shortcuts import render
 from django.urls import path
+from django.utils import timezone
 
 from .models import Material, Report
+
+
+class RejectMaterialForm(forms.Form):
+    """Reason is mandatory, so moderation cannot reject silently."""
+
+    reason = forms.CharField(
+        label="Причина отклонения",
+        strip=False,
+        widget=forms.Textarea(attrs={"rows": 4}),
+    )
+
+    def clean_reason(self):
+        reason = self.cleaned_data["reason"].strip()
+        if not reason:
+            raise forms.ValidationError("Укажите причину отклонения.")
+        return reason
 
 
 class ReportInline(admin.TabularInline):
@@ -43,6 +62,8 @@ class MaterialAdmin(admin.ModelAdmin):
     )
     autocomplete_fields = ("material_type", "curriculum_entry")
     readonly_fields = (
+        "status",
+        "rejection_reason",
         "uploaded_by",
         "rights_confirmed",
         "original_name",
@@ -53,6 +74,7 @@ class MaterialAdmin(admin.ModelAdmin):
         "created_at",
         "updated_at",
     )
+    actions = ("approve_materials", "reject_materials")
     date_hierarchy = "created_at"
     inlines = (ReportInline,)
     fieldsets = (
@@ -97,6 +119,68 @@ class MaterialAdmin(admin.ModelAdmin):
     )
     MODERATION_QUEUE_TITLE = "Очередь модерации"
     change_list_template = "admin/materials/material/change_list.html"
+
+    @admin.action(description="Одобрить и опубликовать")
+    def approve_materials(self, request, queryset):
+        pending = queryset.filter(status=Material.Status.PENDING)
+        updated = pending.update(
+            status=Material.Status.PUBLISHED,
+            published_at=timezone.now(),
+            rejection_reason="",
+        )
+        skipped = queryset.exclude(status=Material.Status.PENDING).count()
+        self.message_user(
+            request,
+            f"Опубликовано материалов: {updated}.",
+            messages.SUCCESS,
+        )
+        if skipped:
+            self.message_user(
+                request,
+                f"Пропущено (не в статусе pending): {skipped}.",
+                messages.WARNING,
+            )
+        return None
+
+    @admin.action(description="Отклонить с причиной")
+    def reject_materials(self, request, queryset):
+        pending = queryset.filter(status=Material.Status.PENDING)
+        if not pending.exists():
+            self.message_user(
+                request,
+                "Нет материалов в статусе pending.",
+                messages.WARNING,
+            )
+            return None
+
+        if request.POST.get("post"):
+            form = RejectMaterialForm(request.POST)
+            if form.is_valid():
+                updated = pending.update(
+                    status=Material.Status.REJECTED,
+                    rejection_reason=form.cleaned_data["reason"],
+                    published_at=None,
+                )
+                self.message_user(
+                    request,
+                    f"Отклонено материалов: {updated}.",
+                    messages.SUCCESS,
+                )
+                return None
+        else:
+            form = RejectMaterialForm()
+
+        return render(
+            request,
+            "admin/materials/material/reject_action.html",
+            {
+                "title": "Отклонение материалов",
+                "form": form,
+                "queryset": pending,
+                "action_checkbox_name": admin.helpers.ACTION_CHECKBOX_NAME,
+                "media": self.media + form.media,
+            },
+        )
 
     def get_urls(self):
         urls = [
