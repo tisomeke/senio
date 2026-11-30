@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.urls import path
 
 from .models import Material, Report
 
@@ -94,6 +95,50 @@ class MaterialAdmin(admin.ModelAdmin):
             },
         ),
     )
+    MODERATION_QUEUE_TITLE = "Очередь модерации"
+    change_list_template = "admin/materials/material/change_list.html"
+
+    def get_urls(self):
+        urls = [
+            path(
+                "moderation/",
+                self.admin_site.admin_view(self.moderation_queue_view),
+                name="materials_material_moderation",
+            ),
+        ]
+        return urls + super().get_urls()
+
+    def moderation_queue_view(self, request):
+        request.moderation_queue = True
+        return self.changelist_view(request)
+
+    def _is_moderation_queue(self, request):
+        return getattr(request, "moderation_queue", False)
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        if self._is_moderation_queue(request):
+            queryset = queryset.filter(status=Material.Status.PENDING)
+        return queryset
+
+    def get_list_display(self, request):
+        if self._is_moderation_queue(request):
+            return (
+                "title",
+                "material_type",
+                "curriculum_entry",
+                "uploaded_by",
+                "created_at",
+            )
+        return super().get_list_display(request)
+
+    def changelist_view(self, request, extra_context=None):
+        if self._is_moderation_queue(request):
+            extra_context = {
+                **(extra_context or {}),
+                "title": self.MODERATION_QUEUE_TITLE,
+            }
+        return super().changelist_view(request, extra_context=extra_context)
 
 
 @admin.register(Report)

@@ -154,7 +154,7 @@ class MaterialAdminTests(CatalogFixtureMixin, TestCase):
             email="admin@example.com",
             password="admin-password",
         )
-        Material.objects.create(
+        cls.pending = Material.objects.create(
             title="Databases lecture",
             material_type=cls.material_type,
             curriculum_entry=cls.entry,
@@ -165,6 +165,19 @@ class MaterialAdminTests(CatalogFixtureMixin, TestCase):
             ),
             uploaded_by=cls.admin_user,
             rights_confirmed=True,
+        )
+        Material.objects.create(
+            title="Published lecture",
+            material_type=cls.material_type,
+            curriculum_entry=cls.entry,
+            file=SimpleUploadedFile(
+                "published.pdf",
+                b"%PDF-1.4 published",
+                content_type="application/pdf",
+            ),
+            uploaded_by=cls.admin_user,
+            rights_confirmed=True,
+            status=Material.Status.PUBLISHED,
         )
 
     def setUp(self):
@@ -191,6 +204,24 @@ class MaterialAdminTests(CatalogFixtureMixin, TestCase):
             with self.subTest(url_name=url_name):
                 response = self.client.get(reverse(url_name))
                 self.assertEqual(response.status_code, 200)
+
+    def test_moderation_queue_lists_only_pending(self):
+        response = self.client.get(
+            reverse("admin:materials_material_moderation")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Databases lecture")
+        self.assertNotContains(response, "Published lecture")
+
+    def test_moderation_queue_requires_staff(self):
+        self.client.logout()
+
+        response = self.client.get(
+            reverse("admin:materials_material_moderation")
+        )
+
+        self.assertEqual(response.status_code, 302)
 
 
 @override_settings(STORAGES=TEST_STORAGES)
