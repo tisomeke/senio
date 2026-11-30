@@ -3,7 +3,9 @@ from django.contrib import admin, messages
 from django.shortcuts import render
 from django.urls import path
 from django.utils import timezone
+from django.utils.html import format_html
 
+from .extraction import extract_text
 from .models import Material, Report
 
 
@@ -64,6 +66,7 @@ class MaterialAdmin(admin.ModelAdmin):
     readonly_fields = (
         "status",
         "rejection_reason",
+        "extracted_text",
         "uploaded_by",
         "rights_confirmed",
         "original_name",
@@ -103,7 +106,14 @@ class MaterialAdmin(admin.ModelAdmin):
         ),
         (
             "Moderation",
-            {"fields": ("status", "rejection_reason", "published_at")},
+            {
+                "fields": (
+                    "status",
+                    "rejection_reason",
+                    "extracted_text",
+                    "published_at",
+                )
+            },
         ),
         (
             "Meta",
@@ -119,6 +129,16 @@ class MaterialAdmin(admin.ModelAdmin):
     )
     MODERATION_QUEUE_TITLE = "Очередь модерации"
     change_list_template = "admin/materials/material/change_list.html"
+
+    @admin.display(description="Извлечённый текст")
+    def extracted_text(self, obj):
+        if obj is None or not obj.file:
+            return "Файл ещё не загружен."
+        return format_html(
+            '<pre style="white-space: pre-wrap; max-height: 30em;'
+            ' overflow: auto; margin: 0;">{}</pre>',
+            extract_text(obj),
+        )
 
     @admin.action(description="Одобрить и опубликовать")
     def approve_materials(self, request, queryset):

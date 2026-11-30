@@ -20,6 +20,13 @@ from catalog.models import (
     University,
 )
 
+from .extraction import (
+    EMPTY_TEXT_MESSAGE,
+    TEXT_PREVIEW_LIMIT,
+    TRUNCATED_MARKER,
+    UNSUPPORTED_FORMAT_MESSAGE,
+    extract_text,
+)
 from .files import download_filename, preview_content_type
 from .models import Material, Report
 from .validation import (
@@ -320,6 +327,40 @@ class MaterialAdminTests(CatalogFixtureMixin, TestCase):
         response = self.run_action("approve_materials", self.pending.pk)
 
         self.assertEqual(response.status_code, 302)
+
+    def test_change_form_shows_extracted_text(self):
+        material = Material.objects.create(
+            title="Notes",
+            material_type=self.material_type,
+            curriculum_entry=self.entry,
+            file=SimpleUploadedFile(
+                "notes.txt",
+                "Текст для проверки".encode(),
+            ),
+            rights_confirmed=True,
+        )
+
+        response = self.client.get(
+            reverse(
+                "admin:materials_material_change",
+                args=[material.pk],
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Извлечённый текст")
+        self.assertContains(response, "Текст для проверки")
+
+    def test_change_form_reports_unavailable_text(self):
+        response = self.client.get(
+            reverse(
+                "admin:materials_material_change",
+                args=[self.pending.pk],
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, UNSUPPORTED_FORMAT_MESSAGE)
 
 
 @override_settings(STORAGES=TEST_STORAGES)
@@ -733,3 +774,65 @@ class FileValidationEndToEndTests(TestCase):
         digest = validate_uploaded_file(make_upload("notes.txt", content))
 
         self.assertEqual(digest, hashlib.sha256(content).hexdigest())
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class TextExtractionTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+
+    def create_material(self, *, filename, content):
+        return Material.objects.create(
+            title="Material",
+            material_type=self.material_type,
+            curriculum_entry=self.entry,
+            file=SimpleUploadedFile(filename, content),
+            rights_confirmed=True,
+        )
+
+    def test_text_file_returns_content(self):
+        material = self.create_material(
+            filename="notes.txt",
+            content="Конспект лекции".encode(),
+        )
+
+        self.assertEqual(extract_text(material), "Конспект лекции")
+
+    def test_text_with_bom_is_decoded(self):
+        material = self.create_material(
+            filename="notes.txt",
+            content="\ufeffТекст".encode(),
+        )
+
+        self.assertEqual(extract_text(material), "Текст")
+
+    def test_other_formats_report_unavailable(self):
+        material = self.create_material(
+            filename="lecture.pdf",
+            content=b"%PDF-1.4 test",
+        )
+
+        self.assertEqual(
+            extract_text(material),
+            UNSUPPORTED_FORMAT_MESSAGE,
+        )
+
+    def test_empty_text_file_reports_no_text(self):
+        material = self.create_material(
+            filename="empty.txt",
+            content=b"  \n",
+        )
+
+        self.assertEqual(extract_text(material), EMPTY_TEXT_MESSAGE)
+
+    def test_long_text_is_truncated(self):
+        material = self.create_material(
+            filename="long.txt",
+            content=("а" * (TEXT_PREVIEW_LIMIT + 10)).encode(),
+        )
+
+        text = extract_text(material)
+
+        self.assertLess(len(text), TEXT_PREVIEW_LIMIT + 100)
+        self.assertTrue(text.endswith(TRUNCATED_MARKER))
