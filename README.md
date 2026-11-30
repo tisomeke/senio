@@ -2,8 +2,8 @@
   
 <br>
   
-<img src="static/img/logo/logo-dark.svg#gh-light-mode-only" alt="Senio logo" width="260">
-<img src="static/img/logo/logo-light.svg#gh-dark-mode-only" alt="Senio logo" width="260">
+<img src="static/img/logo/logo.svg#gh-light-mode-only" alt="Senio logo" width="260">
+<img src="static/img/logo/logo-dark-mode.svg#gh-dark-mode-only" alt="Senio logo" width="260">
 
 # SENIO
 Веб-библиотека учебных материалов,
