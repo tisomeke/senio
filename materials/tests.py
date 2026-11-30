@@ -198,6 +198,26 @@ class MaterialModelTests(CatalogFixtureMixin, TestCase):
         with self.assertRaises(ValidationError):
             self.material.reject("   ")
 
+    def test_reject_sets_status_and_reason(self):
+        self.material.reject("Дубликат")
+
+        self.material.refresh_from_db()
+        self.assertEqual(self.material.status, Material.Status.REJECTED)
+        self.assertEqual(self.material.rejection_reason, "Дубликат")
+        self.assertIsNone(self.material.published_at)
+
+    def test_reject_strips_reason(self):
+        self.material.reject("  Дубликат  ")
+
+        self.material.refresh_from_db()
+        self.assertEqual(self.material.rejection_reason, "Дубликат")
+
+    def test_reject_rejects_published_material(self):
+        self.material.publish()
+
+        with self.assertRaises(ValidationError):
+            self.material.reject("Причина")
+
     def test_published_material_can_be_edited(self):
         self.material.publish()
 
@@ -299,15 +319,37 @@ class MaterialAdminTests(CatalogFixtureMixin, TestCase):
 
         self.assertEqual(response.status_code, 302)
 
-    def run_action(self, action, *pks, **extra):
+    def run_action(
+        self,
+        action,
+        *pks,
+        follow=False,
+        url_name="admin:materials_material_changelist",
+        **extra,
+    ):
         data = {
             "action": action,
             "_selected_action": [pk for pk in pks],
             **extra,
         }
         return self.client.post(
-            reverse("admin:materials_material_changelist"),
+            reverse(url_name),
             data,
+            follow=follow,
+        )
+
+    def create_pending(self, title):
+        return Material.objects.create(
+            title=title,
+            material_type=self.material_type,
+            curriculum_entry=self.entry,
+            file=SimpleUploadedFile(
+                f"{title}.pdf",
+                b"%PDF-1.4 test",
+                content_type="application/pdf",
+            ),
+            uploaded_by=self.admin_user,
+            rights_confirmed=True,
         )
 
     def test_approve_action_publishes_pending(self):
@@ -381,6 +423,83 @@ class MaterialAdminTests(CatalogFixtureMixin, TestCase):
         response = self.run_action("approve_materials", self.pending.pk)
 
         self.assertEqual(response.status_code, 302)
+
+    def test_approve_action_publishes_several_materials(self):
+        second = self.create_pending("Second lecture")
+
+        self.run_action(
+            "approve_materials",
+            self.pending.pk,
+            second.pk,
+        )
+
+        for material in (self.pending, second):
+            material.refresh_from_db()
+            self.assertEqual(material.status, Material.Status.PUBLISHED)
+            self.assertIsNotNone(material.published_at)
+
+    def test_approve_action_reports_count(self):
+        response = self.run_action(
+            "approve_materials",
+            self.pending.pk,
+            follow=True,
+        )
+
+        self.assertContains(response, "Опубликовано материалов: 1.")
+
+    def test_approve_action_ignores_rejected_material(self):
+        rejected = self.create_pending("Rejected lecture")
+        rejected.reject("Дубликат")
+
+        self.run_action("approve_materials", rejected.pk)
+
+        rejected.refresh_from_db()
+        self.assertEqual(rejected.status, Material.Status.REJECTED)
+        self.assertEqual(rejected.rejection_reason, "Дубликат")
+
+    def test_reject_action_skips_not_pending(self):
+        published_at = self.published.published_at
+
+        self.run_action(
+            "reject_materials",
+            self.published.pk,
+            post="yes",
+            reason="Причина",
+        )
+
+        self.published.refresh_from_db()
+        self.assertEqual(self.published.status, Material.Status.PUBLISHED)
+        self.assertEqual(self.published.published_at, published_at)
+        self.assertEqual(self.published.rejection_reason, "")
+
+    def test_reject_action_reports_missing_pending(self):
+        response = self.run_action(
+            "reject_materials",
+            self.published.pk,
+            follow=True,
+        )
+
+        self.assertContains(response, "Нет материалов в статусе pending.")
+
+    def test_reject_form_keeps_selection(self):
+        response = self.run_action("reject_materials", self.pending.pk)
+
+        self.assertContains(response, "Databases lecture")
+        self.assertContains(
+            response,
+            f'name="_selected_action" value="{self.pending.pk}"',
+        )
+
+    def test_actions_work_from_moderation_queue(self):
+        response = self.run_action(
+            "approve_materials",
+            self.pending.pk,
+            url_name="admin:materials_material_moderation",
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.status, Material.Status.PUBLISHED)
 
     def test_change_form_shows_extracted_text(self):
         material = Material.objects.create(
