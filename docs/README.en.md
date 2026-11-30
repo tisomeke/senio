@@ -2,8 +2,8 @@
   
 <br>
   
-<img src="../static/img/logo/logo-dark-mode.svg" alt="Senio logo" width="260">
-
+<img src="../static/img/logo/logo.svg#gh-light-mode-only" alt="Senio logo" width="260">
+<img src="../static/img/logo/logo-dark-mode.svg#gh-dark-mode-only" alt="Senio logo" width="260">
 # SENIO
 A web library of educational materials,
 organized by educational programs and
@@ -20,7 +20,6 @@ disciplines.
 </div>
 <div>
 <!-- Бейджи -->
-
 
 <img src="https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white" alt="Python">
 <img src="https://img.shields.io/badge/Django-092E20?logo=django&logoColor=white" alt="Django">
@@ -122,6 +121,71 @@ The project is currently at an early stage of development.
 6. Open [http://localhost:8000](http://localhost:8000) in your browser.
 
 If the application starts successfully, the Senio page will be displayed.
+
+### Local file storage (Silo)
+
+Material files live in an S3-compatible object storage. Locally the `minio`
+service in `compose.yaml` plays that role: it runs
+[Silo](https://silo.pgsty.com/), a MinIO fork by PGSTY with the same S3 API,
+`MINIO_*` variables, and data format.
+
+- S3 API: `http://localhost:9000`, from containers — `http://minio:9000`.
+- Web console: `http://localhost:9001`.
+- Credentials: `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD` from `.env`.
+- Endpoint for Django: `AWS_S3_ENDPOINT_URL=http://minio:9000`. Without it
+  `django-storages` talks to the real AWS S3 and gets `403`.
+- Public endpoint for links: `AWS_S3_PUBLIC_ENDPOINT_URL`
+  (`http://localhost:9000` in the template). Signed URLs use it because a
+  browser cannot open `http://minio:9000`.
+- Bucket: `AWS_STORAGE_BUCKET_NAME` from `.env` (the template uses
+  `senio-materials`); the one-shot `createbucket` service creates it with
+  `mcli mb --ignore-existing`.
+- Data: the `minio_data` volume.
+
+`config/settings.py` enables S3 storage for Django only when
+`AWS_STORAGE_BUCKET_NAME` is set. `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY` must match `MINIO_ROOT_USER` and
+`MINIO_ROOT_PASSWORD`, otherwise Django cannot access files. Without
+`AWS_STORAGE_BUCKET_NAME` the application uses local file storage and
+`createbucket` exits without creating a bucket.
+
+Check that storage is reachable and the bucket exists:
+
+```bash
+docker compose exec minio sh -c 'mcli alias set local http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" && mcli ls local'
+```
+
+> [!NOTE]
+> The Silo image ships the client as `mcli`; `mc` is only a compatibility
+> symlink. MinIO commands from the upstream docs must be run through `mcli`.
+>
+> The client configuration lives in `/tmp/.mc` inside the container, so the
+> `local` alias must be set in every command or in every new container.
+> Without the alias `mcli` has no credentials and answers `Access Denied`.
+
+> [!WARNING]
+> `docker compose down -v` removes the `minio_data` volume together with
+> uploaded files, just like `postgres_data` with database data.
+
+### File delivery and preview
+
+Files are served only for materials with the `published` status:
+
+- `/materials/<id>/file/` — download: a signed URL with
+  `Content-Disposition: attachment`;
+- `/materials/<id>/preview/` — preview: `inline` for PDF, TXT, JPG, and
+  PNG; other formats, including DOC, DOCX, PPT, and PPTX, are downloaded.
+
+Both routes return `302` to a signed URL and do not proxy the file through
+Django. The link lifetime is set by `AWS_QUERYSTRING_EXPIRE` (300 seconds
+by default), and the response is marked `Cache-Control: private, no-store`.
+Unpublished materials and unknown identifiers return `404`.
+
+Check that a link is signed and points to the local storage:
+
+```bash
+docker compose exec -T web python manage.py shell -c "from django.core.files.storage import default_storage; print(default_storage.url('materials/test.pdf', expire=300))"
+```
 
 ### Stopping
 
