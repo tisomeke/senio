@@ -2,7 +2,9 @@ from pathlib import Path
 from uuid import uuid4
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 
 from catalog.models import CurriculumEntry, MaterialType
 
@@ -15,6 +17,8 @@ def material_upload_to(instance, filename):
 
 class Material(models.Model):
     """Study material attached to a curriculum entry."""
+
+    _publish_approved = False
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
@@ -68,6 +72,60 @@ class Material(models.Model):
             models.Index(fields=("curriculum_entry", "status")),
             models.Index(fields=("material_type", "status")),
         )
+
+    def clean(self):
+        super().clean()
+        if self.status == self.Status.REJECTED and not self.rejection_reason.strip():
+            raise ValidationError(
+                {"rejection_reason": "Укажите причину отклонения."}
+            )
+
+    def publish(self, *, when=None):
+        """Publish a pending material after moderation."""
+        if self.status != self.Status.PENDING:
+            raise ValidationError(
+                "Опубликовать можно только материал на модерации."
+            )
+        self.status = self.Status.PUBLISHED
+        self.published_at = when or timezone.now()
+        self.rejection_reason = ""
+        self._publish_approved = True
+        try:
+            self.save()
+        finally:
+            self._publish_approved = False
+
+    def reject(self, reason):
+        """Reject a pending material and store the mandatory reason."""
+        reason = (reason or "").strip()
+        if not reason:
+            raise ValidationError(
+                {"rejection_reason": "Укажите причину отклонения."}
+            )
+        if self.status != self.Status.PENDING:
+            raise ValidationError(
+                "Отклонить можно только материал на модерации."
+            )
+        self.status = self.Status.REJECTED
+        self.rejection_reason = reason
+        self.published_at = None
+        self.save()
+
+    def save(self, *args, **kwargs):
+        if self.status == self.Status.PUBLISHED and not self._publish_approved:
+            previous = None
+            if not self._state.adding:
+                previous = (
+                    type(self)
+                    .objects.filter(pk=self.pk)
+                    .values_list("status", flat=True)
+                    .first()
+                )
+            if previous != self.Status.PUBLISHED:
+                raise ValidationError(
+                    "Публикация возможна только через модерацию."
+                )
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.title} ({self.get_status_display()})"

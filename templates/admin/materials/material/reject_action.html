@@ -1,0 +1,22 @@
+{% extends "admin/base_site.html" %}
+
+{% block content %}
+<p>Выбрано материалов: {{ queryset|length }}.</p>
+<ul>
+    {% for material in queryset %}
+    <li>{{ material.title }}</li>
+    {% endfor %}
+</ul>
+
+<form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    {% for material in queryset %}
+    <input type="hidden" name="{{ action_checkbox_name }}" value="{{ material.pk }}">
+    {% endfor %}
+    <input type="hidden" name="action" value="reject_materials">
+    <input type="hidden" name="post" value="yes">
+    <input type="submit" value="Отклонить">
+    <a href="{% url 'admin:materials_material_changelist' %}">Отмена</a>
+</form>
+{% endblock %}

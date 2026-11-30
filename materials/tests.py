@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db.models import ProtectedError
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -19,6 +20,13 @@ from catalog.models import (
     University,
 )
 
+from .extraction import (
+    EMPTY_TEXT_MESSAGE,
+    TEXT_PREVIEW_LIMIT,
+    TRUNCATED_MARKER,
+    UNSUPPORTED_FORMAT_MESSAGE,
+    extract_text,
+)
 from .files import download_filename, preview_content_type
 from .models import Material, Report
 from .validation import (
@@ -131,6 +139,94 @@ class MaterialModelTests(CatalogFixtureMixin, TestCase):
 
         self.assertFalse(Report.objects.filter(pk=report.pk).exists())
 
+    def test_rejected_material_requires_reason(self):
+        self.material.status = Material.Status.REJECTED
+
+        with self.assertRaises(ValidationError) as raised:
+            self.material.full_clean()
+
+        self.assertIn("rejection_reason", raised.exception.message_dict)
+
+    def test_rejected_material_accepts_reason(self):
+        self.material.status = Material.Status.REJECTED
+        self.material.rejection_reason = "Дубликат"
+
+        self.material.full_clean()
+
+    def test_publish_moves_pending_to_published(self):
+        self.material.publish()
+
+        self.material.refresh_from_db()
+        self.assertEqual(self.material.status, Material.Status.PUBLISHED)
+        self.assertIsNotNone(self.material.published_at)
+
+    def test_publish_clears_rejection_reason(self):
+        self.material.rejection_reason = "Старая причина"
+
+        self.material.publish()
+
+        self.material.refresh_from_db()
+        self.assertEqual(self.material.rejection_reason, "")
+
+    def test_publish_rejects_non_pending_material(self):
+        self.material.reject("Дубликат")
+
+        with self.assertRaises(ValidationError):
+            self.material.publish()
+
+    def test_published_status_cannot_be_saved_directly(self):
+        self.material.status = Material.Status.PUBLISHED
+
+        with self.assertRaises(ValidationError):
+            self.material.save()
+
+    def test_material_cannot_be_created_as_published(self):
+        with self.assertRaises(ValidationError):
+            Material.objects.create(
+                title="Sneaky lecture",
+                material_type=self.material_type,
+                curriculum_entry=self.entry,
+                file=SimpleUploadedFile(
+                    "sneaky.pdf",
+                    b"%PDF-1.4 sneaky",
+                ),
+                rights_confirmed=True,
+                status=Material.Status.PUBLISHED,
+            )
+
+    def test_reject_requires_reason(self):
+        with self.assertRaises(ValidationError):
+            self.material.reject("   ")
+
+    def test_reject_sets_status_and_reason(self):
+        self.material.reject("Дубликат")
+
+        self.material.refresh_from_db()
+        self.assertEqual(self.material.status, Material.Status.REJECTED)
+        self.assertEqual(self.material.rejection_reason, "Дубликат")
+        self.assertIsNone(self.material.published_at)
+
+    def test_reject_strips_reason(self):
+        self.material.reject("  Дубликат  ")
+
+        self.material.refresh_from_db()
+        self.assertEqual(self.material.rejection_reason, "Дубликат")
+
+    def test_reject_rejects_published_material(self):
+        self.material.publish()
+
+        with self.assertRaises(ValidationError):
+            self.material.reject("Причина")
+
+    def test_published_material_can_be_edited(self):
+        self.material.publish()
+
+        self.material.title = "Databases lecture 2"
+        self.material.save()
+
+        self.material.refresh_from_db()
+        self.assertEqual(self.material.title, "Databases lecture 2")
+
     def test_str_methods(self):
         report = Report.objects.create(
             material=self.material,
@@ -154,7 +250,7 @@ class MaterialAdminTests(CatalogFixtureMixin, TestCase):
             email="admin@example.com",
             password="admin-password",
         )
-        Material.objects.create(
+        cls.pending = Material.objects.create(
             title="Databases lecture",
             material_type=cls.material_type,
             curriculum_entry=cls.entry,
@@ -166,6 +262,19 @@ class MaterialAdminTests(CatalogFixtureMixin, TestCase):
             uploaded_by=cls.admin_user,
             rights_confirmed=True,
         )
+        cls.published = Material.objects.create(
+            title="Published lecture",
+            material_type=cls.material_type,
+            curriculum_entry=cls.entry,
+            file=SimpleUploadedFile(
+                "published.pdf",
+                b"%PDF-1.4 published",
+                content_type="application/pdf",
+            ),
+            uploaded_by=cls.admin_user,
+            rights_confirmed=True,
+        )
+        cls.published.publish()
 
     def setUp(self):
         self.client.force_login(self.admin_user)
@@ -191,6 +300,240 @@ class MaterialAdminTests(CatalogFixtureMixin, TestCase):
             with self.subTest(url_name=url_name):
                 response = self.client.get(reverse(url_name))
                 self.assertEqual(response.status_code, 200)
+
+    def test_moderation_queue_lists_only_pending(self):
+        response = self.client.get(
+            reverse("admin:materials_material_moderation")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Databases lecture")
+        self.assertNotContains(response, "Published lecture")
+
+    def test_moderation_queue_requires_staff(self):
+        self.client.logout()
+
+        response = self.client.get(
+            reverse("admin:materials_material_moderation")
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+    def run_action(
+        self,
+        action,
+        *pks,
+        follow=False,
+        url_name="admin:materials_material_changelist",
+        **extra,
+    ):
+        data = {
+            "action": action,
+            "_selected_action": [pk for pk in pks],
+            **extra,
+        }
+        return self.client.post(
+            reverse(url_name),
+            data,
+            follow=follow,
+        )
+
+    def create_pending(self, title):
+        return Material.objects.create(
+            title=title,
+            material_type=self.material_type,
+            curriculum_entry=self.entry,
+            file=SimpleUploadedFile(
+                f"{title}.pdf",
+                b"%PDF-1.4 test",
+                content_type="application/pdf",
+            ),
+            uploaded_by=self.admin_user,
+            rights_confirmed=True,
+        )
+
+    def test_approve_action_publishes_pending(self):
+        response = self.run_action("approve_materials", self.pending.pk)
+
+        self.assertEqual(response.status_code, 302)
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.status, Material.Status.PUBLISHED)
+        self.assertIsNotNone(self.pending.published_at)
+
+    def test_approve_action_skips_not_pending(self):
+        published_at = self.published.published_at
+
+        self.run_action("approve_materials", self.published.pk)
+
+        self.published.refresh_from_db()
+        self.assertEqual(self.published.status, Material.Status.PUBLISHED)
+        self.assertEqual(self.published.published_at, published_at)
+
+    def test_reject_action_shows_reason_form(self):
+        response = self.run_action("reject_materials", self.pending.pk)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Причина отклонения")
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.status, Material.Status.PENDING)
+
+    def test_reject_action_requires_reason(self):
+        response = self.run_action(
+            "reject_materials",
+            self.pending.pk,
+            post="yes",
+            reason="   ",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Укажите причину отклонения")
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.status, Material.Status.PENDING)
+
+    def test_reject_action_saves_reason(self):
+        response = self.run_action(
+            "reject_materials",
+            self.pending.pk,
+            post="yes",
+            reason="Файл не относится к дисциплине",
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.status, Material.Status.REJECTED)
+        self.assertEqual(
+            self.pending.rejection_reason,
+            "Файл не относится к дисциплине",
+        )
+
+    def test_status_is_readonly_in_change_form(self):
+        response = self.client.get(
+            reverse(
+                "admin:materials_material_change",
+                args=[self.pending.pk],
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'name="status"')
+
+    def test_actions_require_staff(self):
+        self.client.logout()
+
+        response = self.run_action("approve_materials", self.pending.pk)
+
+        self.assertEqual(response.status_code, 302)
+
+    def test_approve_action_publishes_several_materials(self):
+        second = self.create_pending("Second lecture")
+
+        self.run_action(
+            "approve_materials",
+            self.pending.pk,
+            second.pk,
+        )
+
+        for material in (self.pending, second):
+            material.refresh_from_db()
+            self.assertEqual(material.status, Material.Status.PUBLISHED)
+            self.assertIsNotNone(material.published_at)
+
+    def test_approve_action_reports_count(self):
+        response = self.run_action(
+            "approve_materials",
+            self.pending.pk,
+            follow=True,
+        )
+
+        self.assertContains(response, "Опубликовано материалов: 1.")
+
+    def test_approve_action_ignores_rejected_material(self):
+        rejected = self.create_pending("Rejected lecture")
+        rejected.reject("Дубликат")
+
+        self.run_action("approve_materials", rejected.pk)
+
+        rejected.refresh_from_db()
+        self.assertEqual(rejected.status, Material.Status.REJECTED)
+        self.assertEqual(rejected.rejection_reason, "Дубликат")
+
+    def test_reject_action_skips_not_pending(self):
+        published_at = self.published.published_at
+
+        self.run_action(
+            "reject_materials",
+            self.published.pk,
+            post="yes",
+            reason="Причина",
+        )
+
+        self.published.refresh_from_db()
+        self.assertEqual(self.published.status, Material.Status.PUBLISHED)
+        self.assertEqual(self.published.published_at, published_at)
+        self.assertEqual(self.published.rejection_reason, "")
+
+    def test_reject_action_reports_missing_pending(self):
+        response = self.run_action(
+            "reject_materials",
+            self.published.pk,
+            follow=True,
+        )
+
+        self.assertContains(response, "Нет материалов в статусе pending.")
+
+    def test_reject_form_keeps_selection(self):
+        response = self.run_action("reject_materials", self.pending.pk)
+
+        self.assertContains(response, "Databases lecture")
+        self.assertContains(
+            response,
+            f'name="_selected_action" value="{self.pending.pk}"',
+        )
+
+    def test_actions_work_from_moderation_queue(self):
+        response = self.run_action(
+            "approve_materials",
+            self.pending.pk,
+            url_name="admin:materials_material_moderation",
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.status, Material.Status.PUBLISHED)
+
+    def test_change_form_shows_extracted_text(self):
+        material = Material.objects.create(
+            title="Notes",
+            material_type=self.material_type,
+            curriculum_entry=self.entry,
+            file=SimpleUploadedFile(
+                "notes.txt",
+                "Текст для проверки".encode(),
+            ),
+            rights_confirmed=True,
+        )
+
+        response = self.client.get(
+            reverse(
+                "admin:materials_material_change",
+                args=[material.pk],
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Извлечённый текст")
+        self.assertContains(response, "Текст для проверки")
+
+    def test_change_form_reports_unavailable_text(self):
+        response = self.client.get(
+            reverse(
+                "admin:materials_material_change",
+                args=[self.pending.pk],
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, UNSUPPORTED_FORMAT_MESSAGE)
 
 
 @override_settings(STORAGES=TEST_STORAGES)
@@ -223,7 +566,7 @@ class MaterialFileAccessTests(CatalogFixtureMixin, TestCase):
 
     @classmethod
     def create_material(cls, *, title, filename, status, original_name=""):
-        return Material.objects.create(
+        material = Material.objects.create(
             title=title,
             material_type=cls.material_type,
             curriculum_entry=cls.entry,
@@ -233,9 +576,13 @@ class MaterialFileAccessTests(CatalogFixtureMixin, TestCase):
                 content_type="application/octet-stream",
             ),
             original_name=original_name,
-            status=status,
             rights_confirmed=True,
         )
+        if status == Material.Status.PUBLISHED:
+            material.publish()
+        elif status == Material.Status.REJECTED:
+            material.reject("Причина отклонения")
+        return material
 
     def test_download_redirects_to_signed_url(self):
         with patch(
@@ -604,3 +951,65 @@ class FileValidationEndToEndTests(TestCase):
         digest = validate_uploaded_file(make_upload("notes.txt", content))
 
         self.assertEqual(digest, hashlib.sha256(content).hexdigest())
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class TextExtractionTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+
+    def create_material(self, *, filename, content):
+        return Material.objects.create(
+            title="Material",
+            material_type=self.material_type,
+            curriculum_entry=self.entry,
+            file=SimpleUploadedFile(filename, content),
+            rights_confirmed=True,
+        )
+
+    def test_text_file_returns_content(self):
+        material = self.create_material(
+            filename="notes.txt",
+            content="Конспект лекции".encode(),
+        )
+
+        self.assertEqual(extract_text(material), "Конспект лекции")
+
+    def test_text_with_bom_is_decoded(self):
+        material = self.create_material(
+            filename="notes.txt",
+            content="\ufeffТекст".encode(),
+        )
+
+        self.assertEqual(extract_text(material), "Текст")
+
+    def test_other_formats_report_unavailable(self):
+        material = self.create_material(
+            filename="lecture.pdf",
+            content=b"%PDF-1.4 test",
+        )
+
+        self.assertEqual(
+            extract_text(material),
+            UNSUPPORTED_FORMAT_MESSAGE,
+        )
+
+    def test_empty_text_file_reports_no_text(self):
+        material = self.create_material(
+            filename="empty.txt",
+            content=b"  \n",
+        )
+
+        self.assertEqual(extract_text(material), EMPTY_TEXT_MESSAGE)
+
+    def test_long_text_is_truncated(self):
+        material = self.create_material(
+            filename="long.txt",
+            content=("а" * (TEXT_PREVIEW_LIMIT + 10)).encode(),
+        )
+
+        text = extract_text(material)
+
+        self.assertLess(len(text), TEXT_PREVIEW_LIMIT + 100)
+        self.assertTrue(text.endswith(TRUNCATED_MARKER))
