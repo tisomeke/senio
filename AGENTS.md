@@ -15,14 +15,23 @@ SENIO — студенческий проект для организации, �
 Actions (`.github/workflows/ci.yml`). В `README.md` есть описание
 проекта и инструкция запуска для разработчиков.
 
+В `compose.yaml` добавлены S3-совместимое хранилище Silo (образ
+`pgsty/silo`, форк MinIO) и одноразовый сервис `createbucket`, который
+создаёт bucket. Django подключается к хранилищу через `django-storages`,
+если задан `AWS_STORAGE_BUCKET_NAME` (`config/settings.py`).
+
 Добавлено приложение `catalog`: модели структуры каталога
 (университет, институт, образовательная программа, дисциплина, запись
 учебного плана), справочник типов материалов, миграции, админка с
 поиском, фильтрами и inline-связями, тесты и команда демо-данных
 `seed_catalog`.
 
-Не реализованы: материалы и их загрузка, авторизация, поиск, публичные
-страницы, модерация и AI-функции.
+В приложении `materials` реализованы модели `Material` и `Report`,
+миграция, админка и тесты. Публичные маршруты `/materials/<id>/file/` и
+`/materials/<id>/preview/` выдают подписанные ссылки на файлы
+опубликованных материалов. Публичная загрузка файлов, авторизация,
+поиск, страницы каталога и материала, процесс модерации и AI-функции не
+реализованы.
 
 Не представляй планы как реализованные возможности. Не утверждай, что
 существуют функции, которых нет в коде, и не приписывай репозиторию
@@ -32,16 +41,20 @@ Actions (`.github/workflows/ci.yml`). В `README.md` есть описание
 
 -   `README.md` — основная страница проекта: описание, стек,
     инструкция запуска для разработчиков.
--   `config/` — Django-проект (`settings.py`, `urls.py`, `asgi.py`,
-    `wsgi.py`).
+-   `config/` — Django-проект (`settings.py`, `settings_test.py`,
+    `urls.py`, `asgi.py`, `wsgi.py`); `settings_test.py` включает
+    `InMemoryStorage` для тестов.
 -   `catalog/` — приложение каталога: модели структуры (университет,
     институт, образовательная программа, дисциплина, запись учебного
     плана, справочник типов материалов), админка, миграции, тесты и
     команда демо-данных `seed_catalog`.
+-   `materials/` — модели материалов и жалоб, миграция, админка и тесты.
 -   `manage.py` — утилита управления Django.
 -   `requirements.txt` — зависимости Python (Django 6.1,
-    psycopg2-binary, ruff).
--   `Dockerfile`, `compose.yaml`, `.dockerignore` — запуск в Docker.
+    psycopg2-binary, `django-storages[s3]`, boto3, ruff).
+-   `Dockerfile`, `compose.yaml`, `.dockerignore` — запуск в Docker;
+    `compose.yaml` описывает сервисы `web`, `db`, `minio` (Silo) и
+    одноразовый `createbucket`.
 -   `.env.example` — шаблон переменных окружения (секреты в git не
     хранить).
 -   `.github/workflows/ci.yml` — CI (GitHub Actions).
@@ -56,8 +69,8 @@ Actions (`.github/workflows/ci.yml`). В `README.md` есть описание
     может расходиться с текущим планом.
 -   `dev-docs/user-stories/` — US-01–US-13 и `US-MOC.md`.
 -   `docs/README.en.md` — заготовка английской версии README (WIP).
--   `.agents/skills/` — Skill'и для ИИ-агентов (например,
-    `docs-maintenance`).
+-   `.agents/skills/` — Skill'и для ИИ-агентов (`docs-maintenance`,
+    `unslop`).
 -   `static/img/mascot/` — изображения и логотипы маскота Senka.
 -   `.gitignore` — исключения для Python/Django, окружений, тестовых
     артефактов и других локальных файлов.
@@ -66,9 +79,9 @@ Actions (`.github/workflows/ci.yml`). В `README.md` есть описание
 -   `.github/dependabot.yml` — еженедельные обновления pip и
     github-actions.
 
-Тесты есть только у приложения `catalog` (`catalog/tests.py`). Не
-придумывай расположение файлов и не ссылайся на несуществующие
-команды.
+Тесты есть у приложений `catalog` (`catalog/tests.py`) и `materials`
+(`materials/tests.py`). Не придумывай расположение файлов и не
+ссылайся на несуществующие команды.
 
 ## 3. Технологии и архитектура
 
@@ -76,9 +89,9 @@ Actions (`.github/workflows/ci.yml`). В `README.md` есть описание
 
 -   Backend: Python 3.14 (образ `python:3.14-slim`), Django
     (>=6.1.3, <6.2) с драйвером psycopg2-binary (`requirements.txt`,
-    `config/`). Прикладной код — приложение `catalog` (структура
-    каталога и справочник типов материалов). Линтер ruff проверяет код
-    с `target-version = "py314"` (`pyproject.toml`).
+    `config/`). Прикладной код — приложения `catalog` (структура
+    каталога) и `materials` (модели материалов и жалоб). Линтер ruff
+    проверяет код с `target-version = "py314"` (`pyproject.toml`).
 -   Запуск в разработке: Docker (`Dockerfile`, `compose.yaml`),
     сервер разработки `manage.py runserver` на порту 8000.
 -   База данных: PostgreSQL 18 в контейнере (`compose.yaml`), данные
@@ -89,13 +102,36 @@ Actions (`.github/workflows/ci.yml`). В `README.md` есть описание
     заданы в настройках, имя базы, пользователь и пароль берутся из
     переменных окружения (`DB_NAME`, `DB_USER`, `DB_PASSWORD`,
     см. `.env.example`).
+-   Объектное хранилище: S3-совместимое, локально — Silo
+    (`pgsty/silo`, форк MinIO) в сервисе `minio`: S3 API на
+    `http://minio:9000`, консоль на `http://localhost:9001`, данные в
+    volume `minio_data`. Django использует
+    `materials.storage.SignedURLStorage` (подкласс
+    `storages.backends.s3.S3Storage`, path-style, presigned URL), только
+    если задан `AWS_STORAGE_BUCKET_NAME`; остальные параметры —
+    `AWS_*` из `.env.example`. Подпись строится по
+    `AWS_S3_PUBLIC_ENDPOINT_URL`, потому что `http://minio:9000`
+    недоступен из браузера; операции с хранилищем идут по
+    `AWS_S3_ENDPOINT_URL`. Bucket создаёт сервис `createbucket`
+    через `mcli`; `web` ждёт его успешного завершения. Клиент в образе
+    называется `mcli`, `mc` — совместимый симлинк. Поставщик хранилища
+    для эксплуатации не выбран (Q-006).
+-   Выдача файлов: маршруты `/materials/<id>/file/` и
+    `/materials/<id>/preview/` (`materials/views.py`, `materials/urls.py`)
+    отдают `302` на подписанный URL и доступны только для
+    `Material.Status.PUBLISHED`; иначе `404`. Ответ помечен
+    `Cache-Control: private, no-store`, время жизни ссылки —
+    `SIGNED_URL_EXPIRE_SECONDS` (300 с). Inline разрешён для PDF, TXT,
+    JPG и PNG (`materials/files.py`); для DOC, DOCX, PPT, PPTX и прочих
+    форматов выдаётся скачивание. Без S3 используется обычный
+    `MEDIA_URL`.
 -   Frontend (Vanilla JS, Tailwind CSS, HTMX) — запланирован
     в README, в коде отсутствует.
 -   Архитектурное направление (принято, в коде ещё не отражено):
     модульный Django с отдельными сервисами для ресурсоёмких задач;
     технология очереди задач не выбрана.
 
-Тесты есть только у приложения `catalog`. Не придумывай
+Тесты есть у приложений `catalog` и `materials`. Не придумывай
 несуществующие команды и не ссылайся на нереализованные части
 приложения.
 
@@ -123,12 +159,17 @@ Actions (`.github/workflows/ci.yml`). В `README.md` есть описание
     применение миграций к PostgreSQL;
 -   `docker compose run --rm web python manage.py check` — системные
     проверки Django;
--   `docker compose run --rm web python manage.py test` — тесты Django
-    (пока только `catalog`);
+-   `docker compose run --rm web python manage.py test
+    --settings=config.settings_test` — тесты Django (`catalog` и
+    `materials`); тестовые настройки хранят файлы в памяти, S3 не нужен;
 -   `docker compose run --rm web python manage.py seed_catalog` —
     идемпотентная загрузка демо-данных каталога;
 -   `docker compose run --rm web ruff check .` — линтинг
-    Python-кода (конфигурация в `pyproject.toml`).
+    Python-кода (конфигурация в `pyproject.toml`);
+-   `docker compose exec minio sh -c 'mcli alias set local
+    http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" &&
+    mcli ls local'` — проверка хранилища и созданного bucket; alias нужен,
+    потому что конфигурация клиента хранится в `/tmp/.mc` контейнера.
 
 ```bash
 cp .env.example .env                                  # затем задай SECRET_KEY и DB_*
@@ -142,10 +183,9 @@ docker compose run --rm web python manage.py check    # проверка кон�
 
 ## 5. Правила написания кода
 
-Поскольку прикладной код и соглашения по стилю пока не обнаружены:
+Для нового кода:
 
--   ориентируйся на существующий код и конфигурацию инструментов, если
-    они появятся;
+-   ориентируйся на существующий код и конфигурацию инструментов;
 -   выбирай понятные имена, небольшие функции и модули с ясной
     ответственностью;
 -   не добавляй типизацию, форматтеры, линтеры или дополнительные
@@ -165,11 +205,15 @@ docker compose run --rm web python manage.py check    # проверка кон�
 
 ## 6. Тестирование и контроль качества
 
-Тесты приложения `catalog` (`catalog/tests.py`) запускаются командой
-`python manage.py test`. Доступные проверки: тесты Django, линтеры
-(`ruff check .` для Python и actionlint для workflow-файлов, оба
-выполняются в CI) и `python manage.py check`. Пайплайн описан в
-`.github/workflows/ci.yml`.
+Тесты приложений `catalog` и `materials` запускаются командой
+`python manage.py test --settings=config.settings_test`: эти настройки
+подменяют `STORAGES` на `InMemoryStorage`, поэтому прогон не обращается
+к Silo. Доступные проверки: тесты Django, линтеры (`ruff check .` для
+Python и actionlint для workflow-файлов, оба выполняются в CI) и
+`python manage.py check`. Пайплайн описан в
+`.github/workflows/ci.yml`. Тесты `materials` дополнительно подменяют
+`STORAGES` через `override_settings`, поэтому безопасны и при запуске без
+флага.
 
 При изменении кода:
 
@@ -266,6 +310,9 @@ docker compose run --rm web python manage.py check    # проверка кон�
 10. В итоговом ответе кратко перечисли изменения, фактически выполненные
     проверки и оставшиеся ограничения. Не утверждай, что работа
     выполнена или проверена, если это не так.
+
+Для визуального аудита или редизайна интерфейса вызывай Skill
+`$unslop` (`.agents/skills/unslop/SKILL.md`) и следуй его процессу.
 
 ## 10. Документация
 

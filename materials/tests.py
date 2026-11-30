@@ -1,0 +1,606 @@
+import hashlib
+import io
+import zipfile
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db.models import ProtectedError
+from django.test import SimpleTestCase, TestCase, override_settings
+from django.urls import reverse
+
+from catalog.models import (
+    CurriculumEntry,
+    Discipline,
+    EducationalProgram,
+    Institute,
+    MaterialType,
+    University,
+)
+
+from .files import download_filename, preview_content_type
+from .models import Material, Report
+from .validation import (
+    MAX_FILE_SIZE,
+    FileValidationError,
+    file_sha256,
+    validate_file_format,
+    validate_file_size,
+    validate_uploaded_file,
+)
+
+TEST_STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.InMemoryStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+    },
+}
+
+
+class CatalogFixtureMixin:
+    @classmethod
+    def create_catalog(cls):
+        cls.university = University.objects.create(
+            name="SFEDU",
+            slug="sfedu",
+        )
+        cls.institute = Institute.objects.create(
+            university=cls.university,
+            name="ICTIS",
+            slug="ictis",
+        )
+        cls.program = EducationalProgram.objects.create(
+            institute=cls.institute,
+            name="Applied Informatics",
+            code="09.03.03",
+            slug="applied-informatics",
+        )
+        cls.discipline = Discipline.objects.create(
+            name="Databases",
+            slug="databases",
+        )
+        cls.entry = CurriculumEntry.objects.create(
+            program=cls.program,
+            discipline=cls.discipline,
+            semester=3,
+        )
+        cls.material_type = MaterialType.objects.create(
+            name="Lecture",
+            slug="lecture",
+        )
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class MaterialModelTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+        cls.user = get_user_model().objects.create_user(
+            username="student",
+            password="student-password",
+        )
+        cls.material = Material.objects.create(
+            title="Databases lecture",
+            description="Normalization",
+            material_type=cls.material_type,
+            curriculum_entry=cls.entry,
+            file=SimpleUploadedFile(
+                "lecture.pdf",
+                b"%PDF-1.4 test",
+                content_type="application/pdf",
+            ),
+            uploaded_by=cls.user,
+            rights_confirmed=True,
+        )
+
+    def test_default_status_is_pending(self):
+        self.assertEqual(self.material.status, Material.Status.PENDING)
+
+    def test_material_is_linked_to_curriculum_entry(self):
+        self.assertEqual(
+            self.material.curriculum_entry.discipline,
+            self.discipline,
+        )
+
+    def test_material_type_is_protected(self):
+        with self.assertRaises(ProtectedError):
+            self.material_type.delete()
+
+    def test_curriculum_entry_is_protected(self):
+        with self.assertRaises(ProtectedError):
+            self.entry.delete()
+
+    def test_deleting_user_keeps_material(self):
+        self.user.delete()
+        self.material.refresh_from_db()
+
+        self.assertIsNone(self.material.uploaded_by)
+
+    def test_deleting_material_cascades_reports(self):
+        report = Report.objects.create(
+            material=self.material,
+            user=self.user,
+            reason=Report.Reason.OTHER,
+            comment="Test report",
+        )
+
+        self.material.delete()
+
+        self.assertFalse(Report.objects.filter(pk=report.pk).exists())
+
+    def test_str_methods(self):
+        report = Report.objects.create(
+            material=self.material,
+            user=self.user,
+            reason=Report.Reason.OTHER,
+        )
+
+        self.assertIn("Databases lecture", str(self.material))
+        self.assertIn("Pending", str(self.material))
+        self.assertIn("Databases lecture", str(report))
+        self.assertIn("Open", str(report))
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class MaterialAdminTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+        cls.admin_user = get_user_model().objects.create_superuser(
+            username="admin",
+            email="admin@example.com",
+            password="admin-password",
+        )
+        Material.objects.create(
+            title="Databases lecture",
+            material_type=cls.material_type,
+            curriculum_entry=cls.entry,
+            file=SimpleUploadedFile(
+                "lecture.pdf",
+                b"%PDF-1.4 test",
+                content_type="application/pdf",
+            ),
+            uploaded_by=cls.admin_user,
+            rights_confirmed=True,
+        )
+
+    def setUp(self):
+        self.client.force_login(self.admin_user)
+
+    def test_changelists_are_available(self):
+        url_names = (
+            "admin:materials_material_changelist",
+            "admin:materials_report_changelist",
+        )
+
+        for url_name in url_names:
+            with self.subTest(url_name=url_name):
+                response = self.client.get(reverse(url_name))
+                self.assertEqual(response.status_code, 200)
+
+    def test_add_pages_are_available(self):
+        url_names = (
+            "admin:materials_material_add",
+            "admin:materials_report_add",
+        )
+
+        for url_name in url_names:
+            with self.subTest(url_name=url_name):
+                response = self.client.get(reverse(url_name))
+                self.assertEqual(response.status_code, 200)
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class MaterialFileAccessTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+        cls.published = cls.create_material(
+            title="Published lecture",
+            filename="lecture.pdf",
+            original_name="Lecture 1.pdf",
+            status=Material.Status.PUBLISHED,
+        )
+        cls.pending = cls.create_material(
+            title="Pending lecture",
+            filename="pending.pdf",
+            status=Material.Status.PENDING,
+        )
+        cls.rejected = cls.create_material(
+            title="Rejected lecture",
+            filename="rejected.pdf",
+            status=Material.Status.REJECTED,
+        )
+        cls.office = cls.create_material(
+            title="Office notes",
+            filename="notes.docx",
+            original_name="notes.docx",
+            status=Material.Status.PUBLISHED,
+        )
+
+    @classmethod
+    def create_material(cls, *, title, filename, status, original_name=""):
+        return Material.objects.create(
+            title=title,
+            material_type=cls.material_type,
+            curriculum_entry=cls.entry,
+            file=SimpleUploadedFile(
+                filename,
+                b"test file",
+                content_type="application/octet-stream",
+            ),
+            original_name=original_name,
+            status=status,
+            rights_confirmed=True,
+        )
+
+    def test_download_redirects_to_signed_url(self):
+        with patch(
+            "materials.views._signed_file_url",
+            return_value="http://localhost:9000/bucket/key?sig=1",
+        ) as signed_url:
+            response = self.client.get(
+                reverse(
+                    "materials:material-download",
+                    args=[self.published.pk],
+                )
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            response["Location"],
+            "http://localhost:9000/bucket/key?sig=1",
+        )
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertTrue(signed_url.call_args.kwargs["as_attachment"])
+
+    def test_preview_requests_inline_pdf(self):
+        with patch(
+            "materials.views._signed_file_url",
+            return_value="http://localhost:9000/preview?sig=1",
+        ) as signed_url:
+            response = self.client.get(
+                reverse(
+                    "materials:material-preview",
+                    args=[self.published.pk],
+                )
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(signed_url.call_args.kwargs["as_attachment"])
+        self.assertEqual(
+            signed_url.call_args.kwargs["content_type"],
+            "application/pdf",
+        )
+
+    def test_preview_falls_back_to_download_for_office_files(self):
+        with patch(
+            "materials.views._signed_file_url",
+            return_value="http://localhost:9000/download?sig=1",
+        ) as signed_url:
+            response = self.client.get(
+                reverse(
+                    "materials:material-preview",
+                    args=[self.office.pk],
+                )
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(signed_url.call_args.kwargs["as_attachment"])
+        self.assertNotIn("content_type", signed_url.call_args.kwargs)
+
+    def test_unpublished_materials_are_not_available(self):
+        for material in (self.pending, self.rejected):
+            for url_name in (
+                "materials:material-download",
+                "materials:material-preview",
+            ):
+                with self.subTest(
+                    status=material.status,
+                    url_name=url_name,
+                ):
+                    response = self.client.get(
+                        reverse(url_name, args=[material.pk])
+                    )
+                    self.assertEqual(response.status_code, 404)
+
+    def test_missing_material_returns_404(self):
+        response = self.client.get(
+            reverse("materials:material-download", args=[999999])
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+
+class MaterialFileRulesTests(SimpleTestCase):
+    def test_preview_content_type_allowlist(self):
+        cases = {
+            "materials/a.pdf": "application/pdf",
+            "materials/a.PDF": "application/pdf",
+            "materials/a.txt": "text/plain",
+            "materials/a.jpg": "image/jpeg",
+            "materials/a.jpeg": "image/jpeg",
+            "materials/a.png": "image/png",
+            "materials/a.docx": None,
+            "materials/a.ppt": None,
+            "materials/a.pptx": None,
+            "materials/a.svg": None,
+        }
+
+        for name, expected in cases.items():
+            with self.subTest(name=name):
+                material = SimpleNamespace(
+                    file=SimpleNamespace(name=name),
+                    original_name="",
+                )
+                self.assertEqual(
+                    preview_content_type(material),
+                    expected,
+                )
+
+    def test_download_filename_uses_original_name(self):
+        material = SimpleNamespace(
+            file=SimpleNamespace(name="materials/abc.pdf"),
+            original_name="Lecture 1.pdf",
+        )
+
+        self.assertEqual(download_filename(material), "Lecture 1.pdf")
+
+    def test_download_filename_strips_paths_and_control_characters(self):
+        material = SimpleNamespace(
+            file=SimpleNamespace(name="materials/abc.pdf"),
+            original_name="../../bad\r\nname.pdf",
+        )
+
+        self.assertEqual(download_filename(material), "badname.pdf")
+
+    def test_download_filename_falls_back_to_stored_name(self):
+        material = SimpleNamespace(
+            file=SimpleNamespace(name="materials/abc.pdf"),
+            original_name="",
+        )
+
+        self.assertEqual(download_filename(material), "abc.pdf")
+
+
+class FileValidationSizeTests(SimpleTestCase):
+    def test_file_at_limit_is_allowed(self):
+        validate_file_size(MAX_FILE_SIZE)
+
+    def test_file_below_limit_is_allowed(self):
+        validate_file_size(1)
+
+    def test_file_above_limit_is_rejected_with_reason(self):
+        with self.assertRaises(FileValidationError) as raised:
+            validate_file_size(MAX_FILE_SIZE + 1)
+
+        self.assertEqual(
+            raised.exception.code,
+            FileValidationError.TOO_LARGE,
+        )
+        self.assertIn("20 МиБ", raised.exception.message)
+        self.assertIn(str(MAX_FILE_SIZE + 1), raised.exception.message)
+
+
+def make_office_archive(*entries):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name in entries:
+            archive.writestr(name, b"content")
+    return buffer.getvalue()
+
+
+def make_upload(name, content):
+    return SimpleUploadedFile(name, content)
+
+
+OLE2_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+
+
+class FileValidationFormatTests(SimpleTestCase):
+    def assert_allowed(self, name, content):
+        validate_file_format(make_upload(name, content))
+
+    def assert_rejected(self, name, content, message_part, code):
+        with self.assertRaises(FileValidationError) as raised:
+            validate_file_format(make_upload(name, content))
+
+        self.assertEqual(raised.exception.code, code)
+        self.assertIn(message_part, raised.exception.message)
+
+    def test_allowed_formats_pass(self):
+        cases = {
+            "lecture.pdf": b"%PDF-1.4\n%%EOF",
+            "notes.txt": "Конспект лекции".encode(),
+            "photo.jpg": b"\xff\xd8\xff\xe0" + b"0" * 16,
+            "photo.jpeg": b"\xff\xd8\xff\xe0" + b"0" * 16,
+            "old.doc": OLE2_SIGNATURE + b"WordDocument" + b"\x00" * 16,
+            "old.ppt": OLE2_SIGNATURE + b"PowerPoint Document" + b"\x00" * 16,
+            "report.docx": make_office_archive(
+                "[Content_Types].xml",
+                "word/document.xml",
+            ),
+            "slides.pptx": make_office_archive(
+                "[Content_Types].xml",
+                "ppt/presentation.xml",
+            ),
+        }
+
+        for name, content in cases.items():
+            with self.subTest(name=name):
+                self.assert_allowed(name, content)
+
+    def test_extension_is_case_insensitive(self):
+        self.assert_allowed("LECTURE.PDF", b"%PDF-1.4\n%%EOF")
+
+    def test_unsupported_extension_is_rejected(self):
+        self.assert_rejected(
+            "archive.exe",
+            b"MZ" + b"\x00" * 16,
+            "Недопустимый формат файла",
+            FileValidationError.UNSUPPORTED_EXTENSION,
+        )
+
+    def test_text_content_with_pdf_extension_is_rejected(self):
+        self.assert_rejected(
+            "fake.pdf",
+            "обычный текст".encode(),
+            "не соответствует расширению .pdf",
+            FileValidationError.EXTENSION_MISMATCH,
+        )
+
+    def test_pdf_content_with_txt_extension_is_rejected(self):
+        self.assert_rejected(
+            "fake.txt",
+            b"%PDF-1.4\n%%EOF",
+            "не соответствует расширению .txt",
+            FileValidationError.EXTENSION_MISMATCH,
+        )
+
+    def test_plain_zip_with_docx_extension_is_rejected(self):
+        self.assert_rejected(
+            "fake.docx",
+            make_office_archive("readme.txt"),
+            "Не удалось определить формат файла",
+            FileValidationError.UNKNOWN_FORMAT,
+        )
+
+    def test_binary_content_with_pdf_extension_is_rejected(self):
+        self.assert_rejected(
+            "fake.pdf",
+            b"\x00\x01\x02\x03",
+            "Не удалось определить формат файла",
+            FileValidationError.UNKNOWN_FORMAT,
+        )
+
+    def test_empty_file_is_rejected(self):
+        with self.assertRaises(FileValidationError) as raised:
+            validate_uploaded_file(make_upload("empty.txt", b""))
+
+        self.assertEqual(raised.exception.code, FileValidationError.EMPTY)
+        self.assertIn("Файл пуст", raised.exception.message)
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class FileValidationDuplicateTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+        cls.content = b"%PDF-1.4 duplicate lecture"
+        Material.objects.create(
+            title="Existing lecture",
+            material_type=cls.material_type,
+            curriculum_entry=cls.entry,
+            file=SimpleUploadedFile("existing.pdf", cls.content),
+            sha256=hashlib.sha256(cls.content).hexdigest(),
+            rights_confirmed=True,
+        )
+
+    def test_file_sha256_matches_content(self):
+        upload = make_upload("lecture.pdf", self.content)
+
+        self.assertEqual(
+            file_sha256(upload),
+            hashlib.sha256(self.content).hexdigest(),
+        )
+        self.assertEqual(upload.read(), self.content)
+
+    def test_exact_duplicate_is_rejected_with_reason(self):
+        upload = make_upload("renamed.pdf", self.content)
+
+        with self.assertRaises(FileValidationError) as raised:
+            validate_uploaded_file(upload)
+
+        self.assertEqual(raised.exception.code, FileValidationError.DUPLICATE)
+        self.assertIn("таким же содержимым уже загружен", raised.exception.message)
+
+    def test_different_content_is_allowed(self):
+        content = b"%PDF-1.4 another lecture"
+        upload = make_upload("another.pdf", content)
+
+        digest = validate_uploaded_file(upload)
+
+        self.assertEqual(digest, hashlib.sha256(content).hexdigest())
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class FileValidationEndToEndTests(TestCase):
+    """The full check runs without a real S3 storage."""
+
+    def test_allowed_formats_pass_full_validation(self):
+        cases = {
+            "lecture.pdf": b"%PDF-1.4\n%%EOF",
+            "notes.txt": "Конспект лекции".encode(),
+            "photo.jpg": b"\xff\xd8\xff\xe0" + b"0" * 16,
+            "photo.jpeg": b"\xff\xd8\xff\xe0" + b"0" * 16,
+            "old.doc": OLE2_SIGNATURE + b"WordDocument" + b"\x00" * 16,
+            "old.ppt": OLE2_SIGNATURE + b"PowerPoint Document" + b"\x00" * 16,
+            "report.docx": make_office_archive("word/document.xml"),
+            "slides.pptx": make_office_archive("ppt/presentation.xml"),
+        }
+
+        for name, content in cases.items():
+            with self.subTest(name=name):
+                digest = validate_uploaded_file(make_upload(name, content))
+                self.assertEqual(
+                    digest,
+                    hashlib.sha256(content).hexdigest(),
+                )
+
+    def test_oversized_upload_is_rejected(self):
+        upload = SimpleNamespace(size=MAX_FILE_SIZE + 1, name="big.pdf")
+
+        with self.assertRaises(FileValidationError) as raised:
+            validate_uploaded_file(upload)
+
+        self.assertEqual(raised.exception.code, FileValidationError.TOO_LARGE)
+
+    def test_office_archive_with_wrong_extension_is_rejected(self):
+        upload = make_upload(
+            "slides.pptx",
+            make_office_archive("word/document.xml"),
+        )
+
+        with self.assertRaises(FileValidationError) as raised:
+            validate_uploaded_file(upload)
+
+        self.assertEqual(
+            raised.exception.code,
+            FileValidationError.EXTENSION_MISMATCH,
+        )
+        self.assertIn("DOCX", raised.exception.message)
+
+    def test_ole2_without_known_stream_is_rejected(self):
+        upload = make_upload(
+            "fake.doc",
+            OLE2_SIGNATURE + b"\x00" * 16,
+        )
+
+        with self.assertRaises(FileValidationError) as raised:
+            validate_uploaded_file(upload)
+
+        self.assertEqual(
+            raised.exception.code,
+            FileValidationError.UNKNOWN_FORMAT,
+        )
+
+    def test_text_with_control_characters_is_rejected(self):
+        upload = make_upload("notes.txt", b"text\x01")
+
+        with self.assertRaises(FileValidationError) as raised:
+            validate_uploaded_file(upload)
+
+        self.assertEqual(
+            raised.exception.code,
+            FileValidationError.UNKNOWN_FORMAT,
+        )
+
+    def test_utf8_bom_text_is_allowed(self):
+        content = "\ufeffТекст лекции".encode()
+
+        digest = validate_uploaded_file(make_upload("notes.txt", content))
+
+        self.assertEqual(digest, hashlib.sha256(content).hexdigest())

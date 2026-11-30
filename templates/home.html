@@ -1,13 +1,29 @@
 {% extends "base.html" %}
 
-{% block title %}Главная — Senio{% endblock %}
+{% block title %}Senio — учебные материалы{% endblock %}
 
 {% block content %}
-    <h2>Добро пожаловать в Senio!</h2>
-    <p>Учебные материалы для студентов.</p>
-     <div class="actions">
-        <button type="button" disabled>Перейти в каталог</button>
-        <button type="button" disabled>Добавить материал</button>
+<section class="max-w-4xl mx-auto py-8">
+    <h1>Senio</h1>
+    <p>Библиотека учебных материалов по программам и дисциплинам — быстрый поиск конспектов, лаб и подготовки к экзаменам.</p>
+
+    <div class="actions">
+        {% if catalog_url %}
+            <a href="{{ catalog_url }}" class="btn btn-primary">Перейти в каталог</a>
+        {% endif %}
+        <a href="{% url 'materials:material-upload' %}" class="btn btn-secondary">Добавить материал</a>
     </div>
-    <p>Разделы находятся в разработке.</p>
+
+    <div class="account-bar">
+        {% if user.is_authenticated %}
+            <span>Вы вошли как <strong>{{ user.username }}</strong>.</span>
+        {% else %}
+            <span>
+                <a href="{% url 'accounts:login' %}">Войти</a> или
+                <a href="{% url 'accounts:signup' %}">зарегистрироваться</a> —
+                материалы проходят проверку перед публикацией.
+            </span>
+        {% endif %}
+    </div>
+</section>
 {% endblock %}
