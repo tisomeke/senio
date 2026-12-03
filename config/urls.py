@@ -17,15 +17,17 @@ Including another URLconf
 
 from django.contrib import admin
 from django.urls import include, path
-from django.views.generic import TemplateView
+
+from catalog.views import home
 
 urlpatterns = [
     path("admin/", admin.site.urls),
     path(
         "",
-        TemplateView.as_view(template_name="home.html"),
+        home,
         name="home",
     ),
     path("accounts/", include("accounts.urls")),
+    path("catalog/", include("catalog.urls")),
     path("", include("materials.urls")),
 ]

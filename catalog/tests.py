@@ -15,6 +15,82 @@ from .models import (
 )
 
 
+class PublicCatalogTests(TestCase):
+    def test_guest_sees_only_published_materials_for_selected_discipline(self):
+        university = University.objects.create(name="University", slug="university")
+        institute = university.institutes.create(name="Institute", slug="institute")
+        program = institute.programs.create(name="Informatics", code="01", slug="informatics")
+        logic = Discipline.objects.create(name="Logic", slug="logic")
+        algebra = Discipline.objects.create(name="Algebra", slug="algebra")
+        logic_entry = program.curriculum_entries.create(discipline=logic, semester=1)
+        algebra_entry = program.curriculum_entries.create(discipline=algebra, semester=1)
+        lecture = MaterialType.objects.create(name="Lecture", slug="lecture")
+
+        def create_material(entry, title):
+            return entry.materials.create(title=title, material_type=lecture, file="materials/example.pdf")
+
+        published = create_material(logic_entry, "Logic notes")
+        published.publish()
+        pending = create_material(logic_entry, "Pending draft")
+        rejected = create_material(logic_entry, "Rejected draft")
+        rejected.reject("Duplicate")
+        other = create_material(algebra_entry, "Algebra notes")
+        other.publish()
+
+        response = self.client.get(reverse("catalog:index"), {"program": program.pk, "discipline": logic.pk})
+        self.assertEqual(list(response.context["materials"]), [published])
+        self.assertEqual(response.context["tree"][1]["total"], 2)
+        self.assertEqual(response.context["tree"][1]["subjects"][logic.pk]["count"], 1)
+        self.assertContains(response, published.title)
+        for hidden in (pending, rejected, other):
+            self.assertNotContains(response, hidden.title)
+
+    def test_program_label_is_translated_only_for_display(self):
+        university = University.objects.create(name="Southern Federal University", slug="sfedu")
+        institute = university.institutes.create(name="Faculty", slug="faculty")
+        program = institute.programs.create(name="Applied Informatics", code="09.03.03", slug="ai")
+        response = self.client.get(reverse("catalog:index"))
+        self.assertContains(response, "Прикладная информатика")
+        self.assertNotContains(response, "Applied Informatics")
+        program.refresh_from_db()
+        self.assertEqual(program.name, "Applied Informatics")
+
+    def test_guest_sees_universities(self):
+        university = University.objects.create(name="Test University", slug="test")
+        sfedu = University.objects.create(name="Южный федеральный университет", slug="sfedu")
+        response = self.client.get(reverse("catalog:index"), {"university": sfedu.pk})
+        self.assertContains(response, f'<option value="{sfedu.pk}" selected>ЮФУ</option>', html=True)
+        self.assertTemplateUsed(response, "catalog/index.html")
+        self.assertContains(response, university.name)
+
+    def test_guest_sees_empty_catalog(self):
+        response = self.client.get(reverse("catalog:index"))
+        self.assertContains(response, "В каталоге пока нет университетов.")
+
+    def test_selected_program_survives_navigation_and_empty_semesters(self):
+        university = University.objects.create(name="University", slug="university")
+        institute = university.institutes.create(name="Institute", slug="institute")
+        institute.programs.create(name="First", code="01", slug="first")
+        program = institute.programs.create(name="Second", code="02", slug="second")
+        discipline = Discipline.objects.create(name="Logic", slug="logic")
+        for semester in [2, 3]:
+            program.curriculum_entries.create(discipline=discipline, semester=semester)
+        home = self.client.get(reverse("home"), {"program": program.pk})
+        catalog = self.client.get(home.context["catalog_url"])
+        self.assertEqual(catalog.context["program"], program)
+        self.assertEqual(list(catalog.context["tree"]), [1, 2])
+        filtered = self.client.get(reverse("catalog:index"), {
+            "program": program.pk, "course": 2, "discipline": discipline.pk,
+        })
+        self.assertEqual(filtered.context["semesters"], [3])
+        self.assertContains(filtered, "Материалов пока нет")
+        other = university.institutes.create(name="Other", slug="other")
+        changed = self.client.get(reverse("catalog:index"), {
+            "institute": other.pk, "program": program.pk,
+        })
+        self.assertIsNone(changed.context["program"])
+
+
 class CatalogModelTests(TestCase):
     @classmethod
     def setUpTestData(cls):

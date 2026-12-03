@@ -584,6 +584,18 @@ class MaterialFileAccessTests(CatalogFixtureMixin, TestCase):
             material.reject("Причина отклонения")
         return material
 
+    def test_detail_embeds_supported_files_and_offers_download(self):
+        for material in (self.published, self.office):
+            with self.subTest(material=material.title):
+                response = self.client.get(reverse("materials:material-detail", args=[material.pk]))
+                self.assertContains(response, material.original_name)
+                self.assertContains(response, reverse("materials:material-download", args=[material.pk]))
+                preview = reverse("materials:material-preview", args=[material.pk])
+                if material == self.published:
+                    self.assertContains(response, f'src="{preview}"')
+                else:
+                    self.assertNotContains(response, preview)
+
     def test_download_redirects_to_signed_url(self):
         with patch(
             "materials.views._signed_file_url",
@@ -642,6 +654,7 @@ class MaterialFileAccessTests(CatalogFixtureMixin, TestCase):
     def test_unpublished_materials_are_not_available(self):
         for material in (self.pending, self.rejected):
             for url_name in (
+                "materials:material-detail",
                 "materials:material-download",
                 "materials:material-preview",
             ):

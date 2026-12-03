@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% load static catalog_labels %}
+{% block title %}Каталог материалов · Senio{% endblock %}
+{% block content %}
+<script defer src="{% static 'js/catalog-navigation.js' %}"></script>
+<div class="catalog-heading">
+    {% if program %}<p class="catalog-context">{% if program.institute.university.slug == "sfedu" %}ЮФУ{% else %}{{ program.institute.university.name|catalog_label }}{% endif %} · {{ program.name|catalog_label }}</p>{% endif %}
+    <h1>Каталог материалов</h1>
+    {% if program %}<p>Выбери курс или найди знакомую дисциплину — материалы собраны в одном месте.</p>{% endif %}
+</div>
+{% if program %}
+<div class="layout">
+    <aside class="tree-panel"><details open>
+        <summary>Структура каталога</summary>
+        <a class="tree-root" href="{{ catalog_url }}">{{ program.name|catalog_label }}</a>
+        {% for number, group in tree.items %}
+        <div class="course-group">
+            <a class="course-button{% if number == course %} active{% endif %}" href="{{ catalog_url }}&amp;course={{ number }}">
+                <span>{{ number }} курс</span><small>{% if group.total %}{{ group.total }} {{ group.total|material_noun }}{% else %}пока пусто{% endif %}</small>
+            </a>
+            {% if not course or number == course %}
+            <div class="discipline-list">{% for subject in group.subjects.values %}
+                <a class="discipline-button{% if discipline == subject.discipline.pk %} active{% endif %}" href="{{ catalog_url }}&amp;course={{ number }}&amp;discipline={{ subject.discipline.pk }}">
+                    <span>{{ subject.discipline.name|catalog_label }}</span>
+                    <span class="availability{% if subject.count %} has-materials{% endif %}" title="{{ subject.count }} {{ subject.count|material_noun }}"><i aria-hidden="true"></i>{% if subject.count %}{{ subject.count }}{% else %}<span class="tree-sr">Материалов пока нет</span>{% endif %}</span>
+                </a>
+            {% endfor %}</div>
+            {% endif %}
+        </div>
+        {% empty %}<p class="tree-hint">Учебный план пока пуст.</p>{% endfor %}
+        {% if tree %}<p class="tree-hint">Точки показывают наличие опубликованных материалов.</p>{% endif %}
+    </details>
+    </aside>
+    <section class="results">
+        <form method="get" class="filters">
+            {% for key, value in selection.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+            <label>Курс<select name="course"><option value="">Все курсы</option>
+                {% for n in tree %}<option value="{{ n }}"{% if n == course %} selected{% endif %}>{{ n }} курс</option>{% endfor %}
+            </select></label>
+            <label>Дисциплина<select name="discipline"><option value="">Все дисциплины</option>
+                {% for d in disciplines %}<option value="{{ d.pk }}"{% if d.pk == discipline %} selected{% endif %}>{{ d.name|catalog_label }}</option>{% endfor %}
+            </select></label>
+            <label>Семестр<select name="semester"><option value="">Все семестры</option>
+                {% for n in semesters %}<option value="{{ n }}"{% if n == semester %} selected{% endif %}>{{ n }} семестр</option>{% endfor %}
+            </select></label>
+            <button>Применить</button><a href="{{ catalog_url }}">Сбросить</a>
+        </form>
+        <h2>Материалы <small>({{ materials|length }})</small></h2>
+        {% for item in materials %}
+        <article><small>{{ item.material_type.name|catalog_label }} · {{ item.curriculum_entry.discipline.name|catalog_label }}</small>
+            <h3>{{ item.title }}</h3><p>{{ item.description }}</p>
+            <span>{{ item.curriculum_entry.semester }} семестр</span> ·
+            <a href="{% url 'materials:material-detail' item.pk %}">Открыть материал</a>
+        </article>
+        {% empty %}<div class="empty"><img src="{% static 'img/mascot/senka-peeks.svg' %}" alt=""><p>Материалов пока нет</p></div>{% endfor %}
+    </section>
+</div>
+{% elif not selection.university %}<p>В каталоге пока нет университетов.</p>
+{% else %}<p>Для выбранного университета и института пока нет программ.</p>{% endif %}
+{% endblock %}

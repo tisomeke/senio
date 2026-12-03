@@ -49,6 +49,17 @@ def _redirect(url):
 
 
 @require_GET
+def material_detail(request, pk):
+    material = _get_published_material(pk)
+    return render(request, "materials/detail.html", {
+        "material": material,
+        "entry": material.curriculum_entry,
+        "can_preview": bool(preview_content_type(material)),
+        "filename": download_filename(material),
+    })
+
+
+@require_GET
 def material_download(request, pk):
     material = _get_published_material(pk)
     return _redirect(_signed_file_url(material, as_attachment=True))

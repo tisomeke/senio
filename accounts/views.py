@@ -3,8 +3,15 @@
 from urllib.parse import quote
 
 from django.contrib.auth.forms import UserCreationForm
+from django.shortcuts import render
 from django.urls import reverse, reverse_lazy
 from django.views.generic import CreateView
+
+from catalog.views import navigation
+
+
+def profile(request):
+    return render(request, "registration/profile.html", navigation(request))
 
 
 class SignUpView(CreateView):

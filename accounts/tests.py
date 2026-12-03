@@ -184,7 +184,11 @@ class NavigationTests(TestCase):
         )
 
     def test_guest_sees_login_and_signup_links(self):
-        response = self.client.get(reverse("home"))
+        profile = reverse("accounts:profile")
+        self.assertContains(self.client.get(reverse("home")), f'href="{profile}"')
+        response = self.client.get(profile)
+        for field in ("university", "institute", "program"):
+            self.assertContains(response, f'<select name="{field}"')
 
         self.assertContains(response, reverse("accounts:login"))
         self.assertContains(response, reverse("accounts:signup"))
@@ -192,7 +196,7 @@ class NavigationTests(TestCase):
     def test_authenticated_user_sees_username_and_logout(self):
         self.client.force_login(self.user)
 
-        response = self.client.get(reverse("home"))
+        response = self.client.get(reverse("accounts:profile"))
 
         self.assertContains(response, "student")
         self.assertContains(response, reverse("accounts:logout"))

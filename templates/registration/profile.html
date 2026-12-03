@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Профиль · Senio{% endblock %}
+{% block content %}
+<section class="profile-page">
+    {% if user.is_authenticated %}
+        <h1>Профиль</h1>
+        <p>{{ user.get_username }}</p>
+        <form method="post" action="{% url 'accounts:logout' %}">
+            {% csrf_token %}
+            <button type="submit">Выйти</button>
+        </form>
+    {% else %}
+        <p class="hero-label">Профиль</p>
+        <h1>Войди или зарегистрируйся</h1>
+        <div class="profile-actions">
+            <a class="btn btn-primary" href="{% url 'accounts:login' %}?next={{ profile_url|urlencode }}">Войти</a>
+            <a class="btn" href="{% url 'accounts:signup' %}?next={{ profile_url|urlencode }}">Зарегистрироваться</a>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

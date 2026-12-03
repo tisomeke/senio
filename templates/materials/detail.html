@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% load catalog_labels %}
+{% block title %}{{ material.title }} · Senio{% endblock %}
+{% block content %}
+<a href="{% url 'catalog:index' %}?university={{ entry.program.institute.university_id }}&amp;institute={{ entry.program.institute_id }}&amp;program={{ entry.program_id }}&amp;discipline={{ entry.discipline_id }}&amp;semester={{ entry.semester }}">К материалам дисциплины</a>
+<h1>{{ material.title }}</h1>
+<p>{{ material.material_type.name|catalog_label }} · {{ entry.discipline.name|catalog_label }} · {{ entry.semester }} семестр</p>
+{% if material.description %}<p>{{ material.description }}</p>{% endif %}
+<section class="results">
+    <h2>Файл</h2>
+    <p>{{ filename }}{% if material.size %} · {{ material.size|filesizeformat }}{% endif %}</p>
+    <a class="btn btn-primary" href="{% url 'materials:material-download' material.pk %}">Скачать файл</a>
+    {% if can_preview %}
+        {% url 'materials:material-preview' material.pk as preview_url %}
+        <a class="btn" href="{{ preview_url }}" target="_blank" rel="noopener">Открыть в новой вкладке</a>
+        <iframe class="material-preview" src="{{ preview_url }}" title="Предпросмотр файла {{ filename }}"></iframe>
+    {% else %}
+        <p>Для просмотра этого формата скачай файл.</p>
+    {% endif %}
+</section>
+{% endblock %}

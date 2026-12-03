@@ -1,29 +1,18 @@
 {% extends "base.html" %}
-
+{% load static %}
 {% block title %}Senio — учебные материалы{% endblock %}
-
 {% block content %}
-<section class="max-w-4xl mx-auto py-8">
-    <h1>Senio</h1>
-    <p>Библиотека учебных материалов по программам и дисциплинам — быстрый поиск конспектов, лаб и подготовки к экзаменам.</p>
-
-    <div class="actions">
-        {% if catalog_url %}
-            <a href="{{ catalog_url }}" class="btn btn-primary">Перейти в каталог</a>
-        {% endif %}
-        <a href="{% url 'materials:material-upload' %}" class="btn btn-secondary">Добавить материал</a>
+<section class="hero">
+    <div>
+        <p class="hero-label">По курсам и дисциплинам</p>
+        <h1>Материалы для твоих курсов</h1>
+        <p class="hero-description">Находи конспекты и практикумы, фильтруй по курсам и дисциплинам и делись полезным со студентами.</p>
+        <div class="hero-actions">
+            <a href="{% url 'accounts:signup' %}" class="btn btn-primary">Создать профиль <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-7-7 7 7-7 7"/></svg></a>
+            <a href="{{ catalog_url }}" class="btn">Перейти в каталог</a>
+        </div>
     </div>
-
-    <div class="account-bar">
-        {% if user.is_authenticated %}
-            <span>Вы вошли как <strong>{{ user.username }}</strong>.</span>
-        {% else %}
-            <span>
-                <a href="{% url 'accounts:login' %}">Войти</a> или
-                <a href="{% url 'accounts:signup' %}">зарегистрироваться</a> —
-                материалы проходят проверку перед публикацией.
-            </span>
-        {% endif %}
-    </div>
+    <img src="{% static 'img/mascot/senka-at-laptop-cup.svg' %}" alt="">
 </section>
+<p class="landing-note">Каталог открыт для просмотра без регистрации</p>
 {% endblock %}
