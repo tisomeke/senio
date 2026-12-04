@@ -1032,6 +1032,7 @@ class MaterialUploadFormTests(SimpleTestCase):
                 "semester",
                 "discipline",
                 "file",
+                "rights_confirmed",
             ],
         )
 
@@ -1046,6 +1047,7 @@ class MaterialUploadFormTests(SimpleTestCase):
             "semester",
             "discipline",
             "file",
+            "rights_confirmed",
         ):
             with self.subTest(field=name):
                 self.assertTrue(form.fields[name].required)
@@ -1063,6 +1065,12 @@ class MaterialUploadFormTests(SimpleTestCase):
             set(range(MIN_SEMESTER, MAX_SEMESTER + 1)),
         )
 
+    def test_rights_confirmation_is_required_and_unchecked(self):
+        field = MaterialUploadForm().fields["rights_confirmed"]
+
+        self.assertTrue(field.required)
+        self.assertFalse(field.initial)
+
 
 class MaterialUploadFormLinkageTests(CatalogFixtureMixin, TestCase):
     @classmethod
@@ -1077,6 +1085,7 @@ class MaterialUploadFormLinkageTests(CatalogFixtureMixin, TestCase):
             "program": program.pk,
             "semester": str(semester),
             "discipline": discipline.pk,
+            "rights_confirmed": "on",
         }
         files = {
             "file": SimpleUploadedFile("lecture.pdf", b"%PDF-1.4 test"),
@@ -1092,6 +1101,23 @@ class MaterialUploadFormLinkageTests(CatalogFixtureMixin, TestCase):
 
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.curriculum_entry, self.entry)
+
+    def test_missing_rights_confirmation_is_rejected(self):
+        data = {
+            "title": "Databases lecture",
+            "description": "",
+            "material_type": self.material_type.pk,
+            "program": self.program.pk,
+            "semester": str(self.entry.semester),
+            "discipline": self.discipline.pk,
+        }
+        form = MaterialUploadForm(
+            data,
+            {"file": SimpleUploadedFile("lecture.pdf", b"%PDF-1.4 test")},
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("rights_confirmed", form.errors)
 
     def test_discipline_outside_program_semester_is_rejected(self):
         other = Discipline.objects.create(name="Physics", slug="physics")

@@ -56,6 +56,15 @@ class MaterialUploadForm(forms.Form):
     file = forms.FileField(
         label="Файл",
     )
+    rights_confirmed = forms.BooleanField(
+        label="Подтверждаю, что являюсь автором материала "
+        "и/или имею право на его распространение",
+        required=True,
+        initial=False,
+        error_messages={
+            "required": "Подтвердите право на распространение материала.",
+        },
+    )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
