@@ -6,7 +6,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}Senio{% endblock %}</title>
-    <link rel="stylesheet" href="{% static 'css/public-catalog.css' %}?v=project-footer">
+    <link rel="stylesheet" href="{% static 'css/public-catalog.css' %}?v=catalog-pagination">
     <script defer src="{% static 'js/theme.js' %}?v=theme-svg"></script>
 </head>
 
@@ -14,7 +14,7 @@
     <header>
         <a href="{% firstof home_url '/' %}"><img width="108" src="{% static 'img/logo/logo.svg' %}" alt="Senio"></a>
         {% if navigation %}
-        <form class="selectors" method="get" aria-label="Учебная программа">
+        <form class="selectors" method="get"{% if selector_action %} action="{{ selector_action }}"{% endif %} aria-label="Учебная программа">
             {% for field in navigation %}
             {% if not forloop.first %}<span class="nav-divider" aria-hidden="true">/</span>{% endif %}
             <select name="{{ field.key }}" aria-label="{{ field.label }}" onchange="this.form.requestSubmit()">
@@ -27,9 +27,13 @@
         </form>
         {% endif %}
         <nav aria-label="Действия пользователя">
-            <a class="btn btn-primary upload" href="{% url 'materials:material-upload' %}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Добавить материал</a>
+            {% url 'materials:material-upload' as upload_index %}
+            <a class="btn btn-primary upload" href="{% firstof upload_url upload_index %}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Добавить материал</a>
             {% url 'accounts:profile' as profile_index %}
-            <a class="profile" href="{% firstof profile_url profile_index %}"><span class="avatar" aria-hidden="true">{{ user.username|first|upper|default:"С" }}</span> Профиль</a>
+            <a class="profile" href="{% firstof profile_url profile_index %}">
+                <span class="avatar" aria-hidden="true">{{ user.username|first|upper|default:"С" }}</span>
+                <span class="profile-name">{% if user.is_authenticated %}{{ user.get_username }}{% else %}Профиль{% endif %}</span>
+            </a>
             <button type="button" id="theme-toggle" aria-label="Тёмная тема" aria-pressed="false" title="Переключить тему" hidden>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                     <path class="moon" d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.463.402.807a6.5 6.5 0 0 0 8.268 8.268c.344-.215.829-.003.803.397z"/>

@@ -584,17 +584,34 @@ class MaterialFileAccessTests(CatalogFixtureMixin, TestCase):
             material.reject("Причина отклонения")
         return material
 
+    def test_guest_sees_uploader_or_fallback(self):
+        url = reverse("materials:material-detail", args=[self.published.pk])
+        self.assertContains(self.client.get(url), "<div><dt>Добавил</dt><dd>Не указан</dd></div>", html=True)
+        self.published.uploaded_by = get_user_model().objects.create_user(username="student")
+        self.published.save(update_fields=["uploaded_by"])
+        self.assertContains(self.client.get(url), "<div><dt>Добавил</dt><dd>student</dd></div>", html=True)
+
     def test_detail_embeds_supported_files_and_offers_download(self):
         for material in (self.published, self.office):
             with self.subTest(material=material.title):
                 response = self.client.get(reverse("materials:material-detail", args=[material.pk]))
                 self.assertContains(response, material.original_name)
+                self.assertContains(response, "О материале")
+                self.assertEqual(response.context["program"], material.curriculum_entry.program)
+                self.assertContains(response, response.context["selector_action"])
                 self.assertContains(response, reverse("materials:material-download", args=[material.pk]))
                 preview = reverse("materials:material-preview", args=[material.pk])
                 if material == self.published:
                     self.assertContains(response, f'src="{preview}"')
                 else:
                     self.assertNotContains(response, preview)
+
+    def test_txt_detail_displays_escaped_text_inside_page(self):
+        material = self.create_material(title="Sets", filename="sets.txt", status=Material.Status.PUBLISHED)
+        material.file.save("sets.txt", SimpleUploadedFile("sets.txt", "Множества <A>".encode()))
+        response = self.client.get(reverse("materials:material-detail", args=[material.pk]))
+        self.assertContains(response, '<pre class="material-text-preview">Множества &lt;A&gt;</pre>')
+        self.assertNotContains(response, "<iframe")
 
     def test_download_redirects_to_signed_url(self):
         with patch(
@@ -680,7 +697,7 @@ class MaterialFileRulesTests(SimpleTestCase):
         cases = {
             "materials/a.pdf": "application/pdf",
             "materials/a.PDF": "application/pdf",
-            "materials/a.txt": "text/plain",
+            "materials/a.txt": "text/plain; charset=utf-8",
             "materials/a.jpg": "image/jpeg",
             "materials/a.jpeg": "image/jpeg",
             "materials/a.png": "image/png",

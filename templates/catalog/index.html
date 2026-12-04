@@ -2,7 +2,7 @@
 {% load static catalog_labels %}
 {% block title %}Каталог материалов · Senio{% endblock %}
 {% block content %}
-<script defer src="{% static 'js/catalog-navigation.js' %}"></script>
+<script defer src="{% static 'js/catalog-navigation.js' %}?v=live-search"></script>
 <div class="catalog-heading">
     {% if program %}<p class="catalog-context">{% if program.institute.university.slug == "sfedu" %}ЮФУ{% else %}{{ program.institute.university.name|catalog_label }}{% endif %} · {{ program.name|catalog_label }}</p>{% endif %}
     <h1>Каталог материалов</h1>
@@ -12,15 +12,15 @@
 <div class="layout">
     <aside class="tree-panel"><details open>
         <summary>Структура каталога</summary>
-        <a class="tree-root" href="{{ catalog_url }}">{{ program.name|catalog_label }}</a>
+        <a class="tree-root" href="{{ tree_url }}">{{ program.name|catalog_label }}</a>
         {% for number, group in tree.items %}
         <div class="course-group">
-            <a class="course-button{% if number == course %} active{% endif %}" href="{{ catalog_url }}&amp;course={{ number }}">
+            <a class="course-button{% if number == course %} active{% endif %}" href="{{ tree_url }}&amp;course={{ number }}{% if semester %}&amp;semester={{ semester }}{% endif %}">
                 <span>{{ number }} курс</span><small>{% if group.total %}{{ group.total }} {{ group.total|material_noun }}{% else %}пока пусто{% endif %}</small>
             </a>
             {% if not course or number == course %}
             <div class="discipline-list">{% for subject in group.subjects.values %}
-                <a class="discipline-button{% if discipline == subject.discipline.pk %} active{% endif %}" href="{{ catalog_url }}&amp;course={{ number }}&amp;discipline={{ subject.discipline.pk }}">
+                <a class="discipline-button{% if discipline == subject.discipline.pk %} active{% endif %}" href="{{ tree_url }}&amp;course={{ number }}&amp;discipline={{ subject.discipline.pk }}{% if semester %}&amp;semester={{ semester }}{% endif %}">
                     <span>{{ subject.discipline.name|catalog_label }}</span>
                     <span class="availability{% if subject.count %} has-materials{% endif %}" title="{{ subject.count }} {{ subject.count|material_noun }}"><i aria-hidden="true"></i>{% if subject.count %}{{ subject.count }}{% else %}<span class="tree-sr">Материалов пока нет</span>{% endif %}</span>
                 </a>
@@ -31,11 +31,18 @@
         {% if tree %}<p class="tree-hint">Точки показывают наличие опубликованных материалов.</p>{% endif %}
     </details>
     </aside>
-    <section class="results">
+    <section class="results catalog-results">
         <form method="get" class="filters">
             {% for key, value in selection.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+            <div class="catalog-search">
+                <button class="search-submit" type="submit" aria-label="Найти материалы" title="Найти материалы">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 6 6"/></svg>
+                </button>
+                <input type="search" name="q" value="{{ query }}" aria-label="Поиск по материалам и дисциплинам" placeholder="Поиск по материалам и дисциплинам">
+            </div>
+            <div class="filter-fields">
             <label>Курс<select name="course"><option value="">Все курсы</option>
-                {% for n in tree %}<option value="{{ n }}"{% if n == course %} selected{% endif %}>{{ n }} курс</option>{% endfor %}
+                {% for n in courses %}<option value="{{ n }}"{% if n == course %} selected{% endif %}>{{ n }} курс</option>{% endfor %}
             </select></label>
             <label>Дисциплина<select name="discipline"><option value="">Все дисциплины</option>
                 {% for d in disciplines %}<option value="{{ d.pk }}"{% if d.pk == discipline %} selected{% endif %}>{{ d.name|catalog_label }}</option>{% endfor %}
@@ -43,16 +50,52 @@
             <label>Семестр<select name="semester"><option value="">Все семестры</option>
                 {% for n in semesters %}<option value="{{ n }}"{% if n == semester %} selected{% endif %}>{{ n }} семестр</option>{% endfor %}
             </select></label>
-            <button>Применить</button><a href="{{ catalog_url }}">Сбросить</a>
+            <label>Тип материала<select name="material_type"><option value="">Все типы</option>
+                {% for kind in material_types %}<option value="{{ kind.slug }}"{% if kind == selected_type %} selected{% endif %}>{{ kind.name|catalog_label }}</option>{% endfor %}
+            </select></label>
+            <label>Учебный год<select name="academic_year"><option value="">Все годы</option>
+                {% for year in academic_years %}<option value="{{ year }}"{% if year == academic_year %} selected{% endif %}>{{ year }}</option>{% endfor %}
+            </select></label>
+            <label>Формат<select name="format"><option value="">Все форматы</option>
+                {% for fmt in formats %}<option value="{{ fmt }}"{% if fmt == selected_format %} selected{% endif %}>{{ fmt }}</option>{% endfor %}
+            </select></label>
+            </div>
+            <div class="filter-options">
+                <label title="Фильтр пока недоступен"><input type="checkbox" disabled> Только с материалами</label>
+                <noscript><button>Применить</button></noscript>
+                <a href="{{ catalog_url }}">Сбросить</a>
+            </div>
         </form>
-        <h2>Материалы <small>({{ materials|length }})</small></h2>
+        <div id="catalog-matches">
+        <div class="results-heading">
+            <h2>{% if selected_discipline %}{{ selected_discipline.name|catalog_label }}{% else %}Все материалы{% endif %}</h2>
+            <span role="status">{{ page.paginator.count }} {{ page.paginator.count|material_noun }}</span>
+        </div>
         {% for item in materials %}
-        <article><small>{{ item.material_type.name|catalog_label }} · {{ item.curriculum_entry.discipline.name|catalog_label }}</small>
-            <h3>{{ item.title }}</h3><p>{{ item.description }}</p>
-            <span>{{ item.curriculum_entry.semester }} семестр</span> ·
-            <a href="{% url 'materials:material-detail' item.pk %}">Открыть материал</a>
+        <article class="material-card">
+            <div class="material-tags"><span class="tag">{{ item.material_type.name|catalog_label }}</span>
+                <span class="tag tag-discipline">{{ item.curriculum_entry.discipline.name|catalog_label }}</span></div>
+            <h3>{{ item.title }}</h3>{% if item.description %}<p>{{ item.description }}</p>{% endif %}
+            <div class="material-bottom">
+                <div class="material-tags">
+                    <span class="tag">{{ item.curriculum_entry.semester|semester_course }} курс</span>
+                    <span class="tag tag-semester">{{ item.curriculum_entry.semester }} семестр</span>
+                    {% if item.academic_year %}<span class="tag tag-semester">{{ item.academic_year }}</span>{% endif %}
+                    {% with format=item.file.name|file_format %}{% if format %}<span class="tag tag-format">{{ format }}</span>{% endif %}{% endwith %}
+                    <small>{% if item.size %}{{ item.size|filesizeformat }} · {% endif %}{{ item.created_at|date:"d.m.Y" }}</small>
+                </div>
+                <a href="{% url 'materials:material-detail' item.pk %}">Открыть материал <span aria-hidden="true">→</span></a>
+            </div>
         </article>
-        {% empty %}<div class="empty"><img src="{% static 'img/mascot/senka-peeks.svg' %}" alt=""><p>Материалов пока нет</p></div>{% endfor %}
+        {% empty %}<div class="empty"><img src="{% static 'img/mascot/senka-peeks.svg' %}" alt=""><p>{% if query %}Материалы не найдены{% else %}Материалов пока нет{% endif %}</p></div>{% endfor %}
+        {% if page.has_other_pages %}
+        <nav class="catalog-pages" aria-label="Страницы результатов">
+            {% if page.has_previous %}<a rel="prev" href="{% querystring page=page.previous_page_number %}">← Назад</a>{% endif %}
+            <span aria-current="page">Страница {{ page.number }} из {{ page.paginator.num_pages }}</span>
+            {% if page.has_next %}<a rel="next" href="{% querystring page=page.next_page_number %}">Далее →</a>{% endif %}
+        </nav>
+        {% endif %}
+        </div>
     </section>
 </div>
 {% elif not selection.university %}<p>В каталоге пока нет университетов.</p>

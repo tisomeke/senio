@@ -3,19 +3,5 @@
 {% block title %}Вход — Senio{% endblock %}
 
 {% block content %}
-<h1>Вход</h1>
-
-<form method="post">
-    {% csrf_token %}
-    {{ form.as_p }}
-    {% if request.GET.next %}
-    <input type="hidden" name="next" value="{{ request.GET.next }}">
-    {% endif %}
-    <button type="submit">Войти</button>
-</form>
-
-<p>
-    Нет аккаунта?
-    <a href="{% url 'accounts:signup' %}">Зарегистрируйтесь</a>.
-</p>
+{% include "registration/auth_form.html" with section="Вход" heading="Войти в профиль" description="Введи электронную почту и пароль от своего профиля Senio." note="Впервые в Senio? Выбери «Зарегистрироваться», чтобы создать профиль." submit="Войти" alternative="Зарегистрироваться" destination="accounts:signup" %}
 {% endblock %}

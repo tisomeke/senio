@@ -8,7 +8,7 @@
         <h1>Материалы для твоих курсов</h1>
         <p class="hero-description">Находи конспекты и практикумы, фильтруй по курсам и дисциплинам и делись полезным со студентами.</p>
         <div class="hero-actions">
-            <a href="{% url 'accounts:signup' %}" class="btn btn-primary">Создать профиль <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-7-7 7 7-7 7"/></svg></a>
+            <a href="{% if user.is_authenticated %}{{ profile_url }}{% else %}{% url 'accounts:signup' %}{% endif %}" class="btn btn-primary">{% if user.is_authenticated %}Открыть профиль{% else %}Создать профиль{% endif %} <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-7-7 7 7-7 7"/></svg></a>
             <a href="{{ catalog_url }}" class="btn">Перейти в каталог</a>
         </div>
     </div>

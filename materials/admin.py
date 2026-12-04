@@ -33,8 +33,17 @@ class ReportInline(admin.TabularInline):
     show_change_link = True
 
 
+class MaterialAdminForm(forms.ModelForm):
+    class Meta:
+        model = Material
+        fields = "__all__"
+        labels = {"academic_year": "Year"}
+        help_texts = {"academic_year": "For example, 2025/26."}
+
+
 @admin.register(Material)
 class MaterialAdmin(admin.ModelAdmin):
+    form = MaterialAdminForm
     list_display = (
         "title",
         "material_type",
@@ -118,6 +127,7 @@ class MaterialAdmin(admin.ModelAdmin):
             "Meta",
             {
                 "fields": (
+                    "academic_year",
                     "uploaded_by",
                     "rights_confirmed",
                     "created_at",

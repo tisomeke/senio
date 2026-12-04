@@ -27,6 +27,7 @@ class Material(models.Model):
 
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
+    academic_year = models.CharField("Учебный год", max_length=16, blank=True, help_text="Например, 2025/26.")
     material_type = models.ForeignKey(
         MaterialType,
         on_delete=models.PROTECT,

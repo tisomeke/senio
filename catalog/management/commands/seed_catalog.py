@@ -27,6 +27,8 @@ MATERIAL_TYPES = {
     "laboratory-work": "Laboratory work",
     "test": "Test",
     "exam": "Exam",
+    "presentation": "Presentation",
+    "file": "File",
     "coursework": "Coursework",
 }
 

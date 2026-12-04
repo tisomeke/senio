@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from django import template
 
 register = template.Library()
@@ -20,10 +22,12 @@ RUSSIAN_LABELS = {
     "Probability Theory": "Теория вероятностей",
     "Software Engineering": "Программная инженерия",
     "Lecture": "Лекция",
-    "Practical class": "Практическое занятие",
+    "Practical class": "Практикум",
     "Laboratory work": "Лабораторная работа",
-    "Test": "Контрольная работа",
-    "Exam": "Экзамен",
+    "Test": "Контрольная",
+    "Exam": "Экзаменационные материалы",
+    "Presentation": "Презентация",
+    "File": "Файл",
     "Coursework": "Курсовая работа",
 }
 
@@ -31,6 +35,16 @@ RUSSIAN_LABELS = {
 @register.filter
 def catalog_label(name):
     return RUSSIAN_LABELS.get(name, name)
+
+
+@register.filter
+def semester_course(semester):
+    return (semester + 1) // 2
+
+
+@register.filter
+def file_format(filename):
+    return Path(filename).suffix[1:].upper()
 
 
 @register.filter

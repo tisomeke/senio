@@ -2,22 +2,40 @@
 
 from urllib.parse import quote
 
-from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.views import LoginView
+from django.http import QueryDict
 from django.shortcuts import render
 from django.urls import reverse, reverse_lazy
 from django.views.generic import CreateView
 
 from catalog.views import navigation
 
+from .forms import EmailLoginForm, SignUpForm
+
 
 def profile(request):
     return render(request, "registration/profile.html", navigation(request))
 
 
-class SignUpView(CreateView):
+class AuthNavigationMixin:
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        target = self.request.POST.get("next") or self.request.GET.get("next", "")
+        selection = QueryDict(target.partition("?")[2].partition("#")[0]).copy()
+        selection.update(self.request.GET)
+        context.update(navigation(self.request, selection=selection))
+        context["selector_action"] = reverse("catalog:index")
+        return context
+
+
+class SignInView(AuthNavigationMixin, LoginView):
+    authentication_form = EmailLoginForm
+
+
+class SignUpView(AuthNavigationMixin, CreateView):
     """Create a user and send them to the login page."""
 
-    form_class = UserCreationForm
+    form_class = SignUpForm
     template_name = "registration/signup.html"
     success_url = reverse_lazy("accounts:login")
 
