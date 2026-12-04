@@ -1202,6 +1202,108 @@ class MaterialUploadFormFileValidationTests(CatalogFixtureMixin, TestCase):
         self.assertIn("file", form.errors)
 
 
+@override_settings(STORAGES=TEST_STORAGES)
+class MaterialUploadFormSaveTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+        cls.user = get_user_model().objects.create_user(
+            username="student",
+            password="student-password",
+        )
+
+    def build_form(self, upload):
+        data = {
+            "title": "Databases lecture",
+            "description": "Normalization",
+            "material_type": self.material_type.pk,
+            "program": self.program.pk,
+            "semester": str(self.entry.semester),
+            "discipline": self.discipline.pk,
+            "rights_confirmed": "on",
+        }
+        form = MaterialUploadForm(data, {"file": upload})
+        self.assertTrue(form.is_valid(), form.errors)
+        return form
+
+    def test_save_creates_pending_material(self):
+        content = b"%PDF-1.4 lecture"
+        upload = SimpleUploadedFile(
+            "Lecture 1.pdf",
+            content,
+            content_type="application/pdf",
+        )
+
+        material = self.build_form(upload).save(uploaded_by=self.user)
+
+        self.assertEqual(material.status, Material.Status.PENDING)
+        self.assertEqual(material.title, "Databases lecture")
+        self.assertEqual(material.description, "Normalization")
+        self.assertEqual(material.material_type, self.material_type)
+        self.assertEqual(material.curriculum_entry, self.entry)
+        self.assertEqual(material.uploaded_by, self.user)
+        self.assertEqual(material.original_name, "Lecture 1.pdf")
+        self.assertEqual(material.mime_type, "application/pdf")
+        self.assertEqual(material.size, len(content))
+        self.assertEqual(
+            material.sha256,
+            hashlib.sha256(content).hexdigest(),
+        )
+        self.assertTrue(material.rights_confirmed)
+        self.assertTrue(material.file.name.startswith("materials/"))
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class MaterialUploadViewPostTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+        cls.user = get_user_model().objects.create_user(
+            username="student",
+            password="student-password",
+        )
+
+    def setUp(self):
+        self.client.force_login(self.user)
+
+    def post_upload(self, upload):
+        data = {
+            "title": "Databases lecture",
+            "description": "",
+            "material_type": self.material_type.pk,
+            "program": self.program.pk,
+            "semester": str(self.entry.semester),
+            "discipline": self.discipline.pk,
+            "rights_confirmed": "on",
+        }
+        return self.client.post(
+            reverse("materials:material-upload"),
+            {**data, "file": upload},
+        )
+
+    def test_valid_submission_creates_pending_material(self):
+        response = self.post_upload(
+            SimpleUploadedFile(
+                "lecture.pdf",
+                b"%PDF-1.4 test",
+                content_type="application/pdf",
+            )
+        )
+
+        self.assertEqual(response.status_code, 302)
+        material = Material.objects.get()
+        self.assertEqual(material.status, Material.Status.PENDING)
+        self.assertEqual(material.uploaded_by, self.user)
+
+    def test_invalid_submission_does_not_create_material(self):
+        response = self.post_upload(
+            SimpleUploadedFile("archive.exe", b"MZ" + b"\x00" * 16)
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Material.objects.exists())
+
+
 class MaterialUploadViewTests(TestCase):
     def test_authenticated_user_sees_upload_form(self):
         user = get_user_model().objects.create_user(

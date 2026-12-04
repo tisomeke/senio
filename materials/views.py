@@ -2,7 +2,7 @@
 
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseRedirect
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET
 from storages.backends.s3 import S3Storage
 
@@ -58,11 +58,14 @@ def material_download(request, pk):
 @login_required
 def material_upload(request):
     """Upload form for a new material (US-04)."""
-    return render(
-        request,
-        "materials/upload.html",
-        {"form": MaterialUploadForm()},
-    )
+    if request.method == "POST":
+        form = MaterialUploadForm(request.POST, request.FILES)
+        if form.is_valid():
+            form.save(uploaded_by=request.user)
+            return redirect("materials:material-upload")
+    else:
+        form = MaterialUploadForm()
+    return render(request, "materials/upload.html", {"form": form})
 
 
 @require_GET

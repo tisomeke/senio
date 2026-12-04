@@ -11,6 +11,7 @@ from catalog.models import (
     MaterialType,
 )
 
+from .models import Material
 from .validation import FileValidationError, validate_uploaded_file
 
 SEMESTER_CHOICES = [("", "Выберите семестр")] + [
@@ -113,3 +114,20 @@ class MaterialUploadForm(forms.Form):
         except FileValidationError as error:
             raise forms.ValidationError(error.message) from error
         return upload
+
+    def save(self, *, uploaded_by=None):
+        """Store the file and create a pending material."""
+        upload = self.cleaned_data["file"]
+        return Material.objects.create(
+            title=self.cleaned_data["title"],
+            description=self.cleaned_data["description"],
+            material_type=self.cleaned_data["material_type"],
+            curriculum_entry=self.curriculum_entry,
+            file=upload,
+            original_name=upload.name,
+            mime_type=upload.content_type or "",
+            size=upload.size,
+            sha256=self.file_sha256 or "",
+            rights_confirmed=self.cleaned_data["rights_confirmed"],
+            uploaded_by=uploaded_by,
+        )
