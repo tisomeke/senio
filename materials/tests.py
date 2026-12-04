@@ -12,6 +12,8 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from catalog.models import (
+    MAX_SEMESTER,
+    MIN_SEMESTER,
     CurriculumEntry,
     Discipline,
     EducationalProgram,
@@ -28,6 +30,7 @@ from .extraction import (
     extract_text,
 )
 from .files import download_filename, preview_content_type
+from .forms import MaterialUploadForm
 from .models import Material, Report
 from .validation import (
     MAX_FILE_SIZE,
@@ -1013,3 +1016,63 @@ class TextExtractionTests(CatalogFixtureMixin, TestCase):
 
         self.assertLess(len(text), TEXT_PREVIEW_LIMIT + 100)
         self.assertTrue(text.endswith(TRUNCATED_MARKER))
+
+
+class MaterialUploadFormTests(SimpleTestCase):
+    def test_form_exposes_expected_fields(self):
+        form = MaterialUploadForm()
+
+        self.assertEqual(
+            list(form.fields),
+            [
+                "title",
+                "description",
+                "material_type",
+                "program",
+                "semester",
+                "discipline",
+                "file",
+            ],
+        )
+
+    def test_only_description_is_optional(self):
+        form = MaterialUploadForm()
+
+        self.assertFalse(form.fields["description"].required)
+        for name in (
+            "title",
+            "material_type",
+            "program",
+            "semester",
+            "discipline",
+            "file",
+        ):
+            with self.subTest(field=name):
+                self.assertTrue(form.fields[name].required)
+
+    def test_semester_choices_cover_valid_range(self):
+        form = MaterialUploadForm()
+        values = {
+            value
+            for value, _ in form.fields["semester"].choices
+            if value != ""
+        }
+
+        self.assertEqual(
+            values,
+            set(range(MIN_SEMESTER, MAX_SEMESTER + 1)),
+        )
+
+
+class MaterialUploadViewTests(TestCase):
+    def test_authenticated_user_sees_upload_form(self):
+        user = get_user_model().objects.create_user(
+            username="student",
+            password="student-password",
+        )
+        self.client.force_login(user)
+
+        response = self.client.get(reverse("materials:material-upload"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Отправить на модерацию")

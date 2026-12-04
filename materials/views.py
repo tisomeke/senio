@@ -7,6 +7,7 @@ from django.views.decorators.http import require_GET
 from storages.backends.s3 import S3Storage
 
 from .files import content_disposition, download_filename, preview_content_type
+from .forms import MaterialUploadForm
 from .models import Material
 
 SIGNED_URL_EXPIRE_SECONDS = 300
@@ -56,8 +57,12 @@ def material_download(request, pk):
 
 @login_required
 def material_upload(request):
-    """Access gate for the future upload form (US-04)."""
-    return render(request, "materials/upload_placeholder.html")
+    """Upload form for a new material (US-04)."""
+    return render(
+        request,
+        "materials/upload.html",
+        {"form": MaterialUploadForm()},
+    )
 
 
 @require_GET
