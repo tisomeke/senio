@@ -1013,3 +1013,200 @@ class TextExtractionTests(CatalogFixtureMixin, TestCase):
 
         self.assertLess(len(text), TEXT_PREVIEW_LIMIT + 100)
         self.assertTrue(text.endswith(TRUNCATED_MARKER))
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class MyMaterialsPageTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+        cls.author = get_user_model().objects.create_user(
+            username="author",
+            password="author-password",
+        )
+        cls.other = get_user_model().objects.create_user(
+            username="other",
+            password="other-password",
+        )
+        cls.empty = get_user_model().objects.create_user(
+            username="empty",
+            password="empty-password",
+        )
+        cls.published = cls.create_material(
+            cls.author,
+            title="Algorithms notes",
+            filename="published.pdf",
+            status=Material.Status.PUBLISHED,
+        )
+        cls.pending = cls.create_material(
+            cls.author,
+            title="Physics draft",
+            filename="pending.pdf",
+            status=Material.Status.PENDING,
+        )
+        cls.rejected = cls.create_material(
+            cls.author,
+            title="Chemistry summary",
+            filename="rejected.pdf",
+            status=Material.Status.REJECTED,
+            rejection_reason="Файл не относится к дисциплине",
+        )
+        cls.foreign = cls.create_material(
+            cls.other,
+            title="Foreign notes",
+            filename="foreign.pdf",
+            status=Material.Status.PENDING,
+        )
+
+    @classmethod
+    def create_material(
+        cls,
+        user,
+        *,
+        title,
+        filename,
+        status,
+        rejection_reason="",
+    ):
+        material = Material.objects.create(
+            title=title,
+            material_type=cls.material_type,
+            curriculum_entry=cls.entry,
+            file=SimpleUploadedFile(filename, b"%PDF-1.4 test"),
+            uploaded_by=user,
+            rights_confirmed=True,
+        )
+        if status == Material.Status.PUBLISHED:
+            material.publish()
+        elif status == Material.Status.REJECTED:
+            material.reject(rejection_reason or "Причина отклонения")
+        return material
+
+    def test_anonymous_is_redirected_to_login(self):
+        response = self.client.get(reverse("materials:my-materials"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("accounts:login"), response["Location"])
+
+    def test_page_shows_only_own_materials(self):
+        self.client.force_login(self.author)
+
+        response = self.client.get(reverse("materials:my-materials"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Algorithms notes")
+        self.assertContains(response, "Physics draft")
+        self.assertContains(response, "Chemistry summary")
+        self.assertNotContains(response, "Foreign notes")
+
+    def test_page_shows_material_details(self):
+        self.client.force_login(self.author)
+
+        response = self.client.get(reverse("materials:my-materials"))
+
+        self.assertContains(response, "Lecture")
+        self.assertContains(response, "Databases")
+        self.assertContains(response, "Published")
+        self.assertContains(response, "Pending")
+        self.assertContains(response, "Rejected")
+        self.assertContains(response, "Файл не относится к дисциплине")
+
+    def test_page_shows_upload_date(self):
+        self.client.force_login(self.author)
+
+        response = self.client.get(reverse("materials:my-materials"))
+
+        created = self.pending.created_at.strftime("%d.%m.%Y")
+        self.assertContains(response, created)
+
+    def test_published_material_is_linked(self):
+        self.client.force_login(self.author)
+
+        response = self.client.get(reverse("materials:my-materials"))
+
+        self.assertContains(
+            response,
+            reverse("materials:material-detail", args=[self.published.pk]),
+        )
+
+    def test_unpublished_materials_are_not_linked(self):
+        self.client.force_login(self.author)
+
+        response = self.client.get(reverse("materials:my-materials"))
+
+        for material in (self.pending, self.rejected):
+            with self.subTest(status=material.status):
+                self.assertNotContains(
+                    response,
+                    reverse(
+                        "materials:material-detail",
+                        args=[material.pk],
+                    ),
+                )
+
+    def test_empty_page_for_user_without_materials(self):
+        self.client.force_login(self.empty)
+
+        response = self.client.get(reverse("materials:my-materials"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "У вас пока нет материалов")
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class MaterialDetailPageTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+        cls.published = Material.objects.create(
+            title="Algorithms notes",
+            description="Sorting and graphs",
+            material_type=cls.material_type,
+            curriculum_entry=cls.entry,
+            file=SimpleUploadedFile("published.pdf", b"%PDF-1.4 test"),
+            rights_confirmed=True,
+        )
+        cls.published.publish()
+        cls.pending = Material.objects.create(
+            title="Physics draft",
+            material_type=cls.material_type,
+            curriculum_entry=cls.entry,
+            file=SimpleUploadedFile("pending.pdf", b"%PDF-1.4 test"),
+            rights_confirmed=True,
+        )
+        cls.rejected = Material.objects.create(
+            title="Chemistry summary",
+            material_type=cls.material_type,
+            curriculum_entry=cls.entry,
+            file=SimpleUploadedFile("rejected.pdf", b"%PDF-1.4 test"),
+            rights_confirmed=True,
+        )
+        cls.rejected.reject("Файл не относится к дисциплине")
+
+    def test_published_material_page_is_public(self):
+        response = self.client.get(
+            reverse("materials:material-detail", args=[self.published.pk])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Algorithms notes")
+        self.assertContains(response, "Sorting and graphs")
+        self.assertContains(response, "Databases")
+
+    def test_unpublished_materials_return_404(self):
+        for material in (self.pending, self.rejected):
+            with self.subTest(status=material.status):
+                response = self.client.get(
+                    reverse(
+                        "materials:material-detail",
+                        args=[material.pk],
+                    )
+                )
+                self.assertEqual(response.status_code, 404)
+
+    def test_missing_material_returns_404(self):
+        response = self.client.get(
+            reverse("materials:material-detail", args=[999999])
+        )
+
+        self.assertEqual(response.status_code, 404)
