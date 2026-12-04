@@ -5,6 +5,7 @@ from django import forms
 from catalog.models import (
     MAX_SEMESTER,
     MIN_SEMESTER,
+    CurriculumEntry,
     Discipline,
     EducationalProgram,
     MaterialType,
@@ -14,6 +15,10 @@ SEMESTER_CHOICES = [("", "Выберите семестр")] + [
     (number, str(number))
     for number in range(MIN_SEMESTER, MAX_SEMESTER + 1)
 ]
+
+NO_CURRICULUM_ENTRY_MESSAGE = (
+    "Дисциплина не входит в учебный план выбранной программы и семестра."
+)
 
 
 class MaterialUploadForm(forms.Form):
@@ -51,3 +56,39 @@ class MaterialUploadForm(forms.Form):
     file = forms.FileField(
         label="Файл",
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.curriculum_entry = None
+        self._limit_disciplines_to_selection()
+
+    def _limit_disciplines_to_selection(self):
+        """Narrow disciplines to the selected program and semester."""
+        if not self.is_bound:
+            return
+        program_id = self.data.get("program")
+        semester = self.data.get("semester")
+        if not program_id or not semester:
+            return
+        self.fields["discipline"].queryset = Discipline.objects.filter(
+            curriculum_entries__program_id=program_id,
+            curriculum_entries__semester=semester,
+        ).distinct()
+
+    def clean(self):
+        cleaned_data = super().clean()
+        program = cleaned_data.get("program")
+        semester = cleaned_data.get("semester")
+        discipline = cleaned_data.get("discipline")
+        if not (program and semester and discipline):
+            return cleaned_data
+        entry = CurriculumEntry.objects.filter(
+            program=program,
+            semester=semester,
+            discipline=discipline,
+        ).first()
+        if entry is None:
+            self.add_error("discipline", NO_CURRICULUM_ENTRY_MESSAGE)
+        else:
+            self.curriculum_entry = entry
+        return cleaned_data

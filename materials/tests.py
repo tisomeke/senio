@@ -1064,6 +1064,63 @@ class MaterialUploadFormTests(SimpleTestCase):
         )
 
 
+class MaterialUploadFormLinkageTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+
+    def build_form(self, *, program, semester, discipline):
+        data = {
+            "title": "Databases lecture",
+            "description": "",
+            "material_type": self.material_type.pk,
+            "program": program.pk,
+            "semester": str(semester),
+            "discipline": discipline.pk,
+        }
+        files = {
+            "file": SimpleUploadedFile("lecture.pdf", b"%PDF-1.4 test"),
+        }
+        return MaterialUploadForm(data, files)
+
+    def test_matching_selection_resolves_curriculum_entry(self):
+        form = self.build_form(
+            program=self.program,
+            semester=self.entry.semester,
+            discipline=self.discipline,
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.curriculum_entry, self.entry)
+
+    def test_discipline_outside_program_semester_is_rejected(self):
+        other = Discipline.objects.create(name="Physics", slug="physics")
+
+        form = self.build_form(
+            program=self.program,
+            semester=self.entry.semester,
+            discipline=other,
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("discipline", form.errors)
+        self.assertIsNone(form.curriculum_entry)
+
+    def test_discipline_choices_are_limited_to_selection(self):
+        other = Discipline.objects.create(name="Physics", slug="physics")
+
+        form = MaterialUploadForm(
+            {
+                "program": self.program.pk,
+                "semester": str(self.entry.semester),
+            }
+        )
+        choices = form.fields["discipline"].queryset
+
+        self.assertIn(self.discipline, choices)
+        self.assertNotIn(other, choices)
+
+
 class MaterialUploadViewTests(TestCase):
     def test_authenticated_user_sees_upload_form(self):
         user = get_user_model().objects.create_user(
