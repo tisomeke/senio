@@ -60,6 +60,22 @@ def material_upload(request):
     return render(request, "materials/upload_placeholder.html")
 
 
+@login_required
+def my_materials(request):
+    """List materials uploaded by the current user."""
+    materials = Material.objects.filter(
+        uploaded_by=request.user,
+    ).select_related(
+        "material_type",
+        "curriculum_entry__discipline",
+    )
+    return render(
+        request,
+        "materials/my_materials.html",
+        {"materials": materials},
+    )
+
+
 @require_GET
 def material_preview(request, pk):
     material = _get_published_material(pk)

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block title %}Мои материалы — Senio{% endblock %}
+
+{% block content %}
+<h1>Мои материалы</h1>
+
+{% if materials %}
+<ul>
+    {% for material in materials %}
+    <li>{{ material.title }}</li>
+    {% endfor %}
+</ul>
+{% else %}
+<p>У вас пока нет материалов.</p>
+{% endif %}
+{% endblock %}
