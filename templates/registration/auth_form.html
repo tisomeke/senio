@@ -1,0 +1,27 @@
+{% load i18n %}
+{% language "ru" %}
+<section class="auth-page" aria-labelledby="auth-heading">
+    <p class="hero-label">{{ section }}</p>
+    <h1 id="auth-heading">{{ heading }}</h1>
+    <p class="auth-description">{{ description }}</p>
+    <p class="auth-note">{{ note }}</p>
+    <form method="post" class="auth-panel">
+        {% csrf_token %}
+        {% firstof request.POST.next request.GET.next as target %}
+        {% if target %}<input type="hidden" name="next" value="{{ target }}">{% endif %}
+        {{ form.non_field_errors }}
+        {% for field in form %}
+        <div class="auth-field">
+            <label for="{{ field.id_for_label }}">{% if field.name == "username" %}Логин{% elif field.name == "password2" %}Повторите пароль{% else %}{{ field.label }}{% endif %}</label>
+            {{ field }}
+            {% if field.help_text %}<div class="auth-help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</div>{% endif %}
+            {{ field.errors }}
+        </div>
+        {% endfor %}
+        <div class="hero-actions">
+            <button type="submit" class="btn btn-primary">{{ submit }}</button>
+            <a class="btn" href="{% url destination %}{% if target %}?next={{ target|urlencode }}{% endif %}">{{ alternative }}</a>
+        </div>
+    </form>
+</section>
+{% endlanguage %}

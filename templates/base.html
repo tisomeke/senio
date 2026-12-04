@@ -1,4 +1,4 @@
-{% load static %}
+{% load static catalog_labels %}
 <!DOCTYPE html>
 <html lang="ru">
 
@@ -6,22 +6,43 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}Senio{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'css/public-catalog.css' %}?v=catalog-pagination">
+    <script defer src="{% static 'js/theme.js' %}?v=theme-svg"></script>
 </head>
 
 <body>
     <header>
-        <a href="{% url 'home' %}">Senio</a>
-        <nav>
-            {% if user.is_authenticated %}
-            <span>{{ user.username }}</span>
-            <form method="post" action="{% url 'accounts:logout' %}">
-                {% csrf_token %}
-                <button type="submit">Выйти</button>
-            </form>
-            {% else %}
-            <a href="{% url 'accounts:login' %}">Войти</a>
-            <a href="{% url 'accounts:signup' %}">Зарегистрироваться</a>
-            {% endif %}
+        <a href="{% firstof home_url '/' %}"><img width="108" src="{% static 'img/logo/logo.svg' %}" alt="Senio"></a>
+        {% if navigation %}
+        <form class="selectors" method="get"{% if selector_action %} action="{{ selector_action }}"{% endif %} aria-label="Учебная программа">
+            {% for field in navigation %}
+            {% if not forloop.first %}<span class="nav-divider" aria-hidden="true">/</span>{% endif %}
+            <select name="{{ field.key }}" aria-label="{{ field.label }}" onchange="this.form.requestSubmit()">
+                    {% for option in field.options %}
+                    <option value="{{ option.pk }}"{% if option == field.value %} selected{% endif %}>{% if field.key == "university" and option.slug == "sfedu" %}ЮФУ{% else %}{{ option.name|catalog_label }}{% endif %}</option>
+                    {% empty %}<option value="">Нет вариантов</option>{% endfor %}
+            </select>
+            {% endfor %}
+            <noscript><button>Выбрать</button></noscript>
+        </form>
+        {% endif %}
+        <nav aria-label="Действия пользователя">
+            {% url 'materials:material-upload' as upload_index %}
+            <a class="btn btn-primary upload" href="{% firstof upload_url upload_index %}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Добавить материал</a>
+            {% url 'accounts:profile' as profile_index %}
+            <a class="profile" href="{% firstof profile_url profile_index %}">
+                <span class="avatar" aria-hidden="true">{{ user.username|first|upper|default:"С" }}</span>
+                <span class="profile-name">{% if user.is_authenticated %}{{ user.get_username }}{% else %}Профиль{% endif %}</span>
+            </a>
+            <button type="button" id="theme-toggle" aria-label="Тёмная тема" aria-pressed="false" title="Переключить тему" hidden>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                    <path class="moon" d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.463.402.807a6.5 6.5 0 0 0 8.268 8.268c.344-.215.829-.003.803.397z"/>
+                    <g class="sun">
+                        <circle cx="12" cy="12" r="4"/>
+                        <path d="M12 2v2 M12 20v2 m-7.07-17.07 1.42 1.42 M17.65 17.65l1.42 1.42 M2 12h2 M20 12h2 M6.35 17.65l-1.42 1.42 M19.07 4.93l-1.42 1.42"/>
+                    </g>
+                </svg>
+            </button>
         </nav>
     </header>
 
@@ -36,6 +57,15 @@
     <main>
         {% block content %}{% endblock %}
     </main>
+    <footer>
+        <div class="footer-inner">
+            <a class="footer-brand" href="{% firstof home_url '/' %}">Senio</a>
+            <div class="footer-project-info">
+                <span>Студенческий проект. Неофициальный ресурс, не связанный с ЮФУ.</span>
+                <span class="footer-credit">Сделано с <svg role="img" aria-label="любовью" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg> от мехмата ЮФУ</span>
+            </div>
+        </div>
+    </footer>
 </body>
 
 </html>

@@ -1,11 +1,14 @@
 """Material pages and delivery of published files through signed URLs."""
 
-from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404, render
+from django.urls import reverse
 from django.views.decorators.http import require_GET
 from storages.backends.s3 import S3Storage
 
+from catalog.views import navigation
+
+from .extraction import extract_text, is_text_format
 from .files import content_disposition, download_filename, preview_content_type
 from .models import Material
 
@@ -49,15 +52,41 @@ def _redirect(url):
 
 
 @require_GET
+def material_detail(request, pk):
+    material = _get_published_material(pk)
+    entry = material.curriculum_entry
+    selection = {
+        "university": entry.program.institute.university_id,
+        "institute": entry.program.institute_id,
+        "program": entry.program_id,
+    }
+    return render(request, "materials/detail.html", {
+        **navigation(request, selection=selection),
+        "selector_action": reverse("catalog:index"),
+        "discipline_url": reverse("catalog:index", query={
+            **selection, "discipline": entry.discipline_id, "semester": entry.semester,
+        }),
+        "material": material,
+        "entry": entry,
+        "can_preview": bool(preview_content_type(material)),
+        "text_preview": extract_text(material) if is_text_format(material) else None,
+        "filename": download_filename(material),
+    })
+
+
+@require_GET
 def material_download(request, pk):
     material = _get_published_material(pk)
     return _redirect(_signed_file_url(material, as_attachment=True))
 
 
-@login_required
+@require_GET
 def material_upload(request):
     """Access gate for the future upload form (US-04)."""
-    return render(request, "materials/upload_placeholder.html")
+    context = navigation(request)
+    context["selector_action"] = reverse("catalog:index")
+    template = "materials/upload_placeholder.html" if request.user.is_authenticated else "materials/upload_guest.html"
+    return render(request, template, context)
 
 
 @require_GET

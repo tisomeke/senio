@@ -3,19 +3,5 @@
 {% block title %}Регистрация — Senio{% endblock %}
 
 {% block content %}
-<h1>Регистрация</h1>
-
-<form method="post">
-    {% csrf_token %}
-    {{ form.as_p }}
-    {% if request.GET.next %}
-    <input type="hidden" name="next" value="{{ request.GET.next }}">
-    {% endif %}
-    <button type="submit">Зарегистрироваться</button>
-</form>
-
-<p>
-    Уже есть аккаунт?
-    <a href="{% url 'accounts:login' %}">Войдите</a>.
-</p>
+{% include "registration/auth_form.html" with section="Регистрация" heading="Создать профиль" description="Выбери имя пользователя, укажи электронную почту и придумай пароль." note="После регистрации откроется страница входа. Введи на ней свою почту и пароль." submit="Создать профиль" alternative="Уже есть аккаунт? Войти" destination="accounts:login" %}
 {% endblock %}

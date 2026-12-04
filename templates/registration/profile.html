@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Профиль · Senio{% endblock %}
+{% block content %}
+<section class="{% if user.is_authenticated %}auth-page student-page{% else %}profile-page{% endif %}">
+    {% if user.is_authenticated %}
+        <p class="hero-label">Профиль</p>
+        <h1>Профиль студента</h1>
+        <p class="auth-description">{{ user.email|default:user.get_username }}</p>
+        <section class="student-materials" aria-labelledby="student-materials-title">
+            {% with submissions=user.uploaded_materials.all %}
+            <div class="student-materials-heading">
+                <div>
+                    <h2 id="student-materials-title">Мои материалы</h2>
+                    {% if not submissions %}<p class="student-empty">У тебя пока нет отправленных материалов.</p>{% endif %}
+                </div>
+                <a class="btn btn-primary upload" href="{{ upload_url }}">Добавить материал</a>
+            </div>
+            {% for item in submissions %}
+                <div class="student-material-row">
+                    {% if item.status == "published" %}
+                        <a href="{% url 'materials:material-detail' item.pk %}">{{ item.title }}</a>
+                        <small>Опубликован</small>
+                    {% elif item.status == "pending" %}
+                        <strong>{{ item.title }}</strong><small>На проверке</small>
+                    {% else %}
+                        <strong>{{ item.title }}</strong><small>Отклонён</small>
+                    {% endif %}
+                </div>
+            {% endfor %}
+            {% endwith %}
+        </section>
+        <form method="post" action="{% url 'accounts:logout' %}">
+            {% csrf_token %}
+            <button class="btn" type="submit">Выйти</button>
+        </form>
+    {% else %}
+        <p class="hero-label">Профиль</p>
+        <h1>Войди или зарегистрируйся</h1>
+        <div class="profile-actions">
+            <a class="btn btn-primary" href="{% url 'accounts:login' %}?next={{ profile_url|urlencode }}">Войти</a>
+            <a class="btn" href="{% url 'accounts:signup' %}?next={{ profile_url|urlencode }}">Зарегистрироваться</a>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

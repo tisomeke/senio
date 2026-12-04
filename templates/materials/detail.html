@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% load catalog_labels %}
+{% block title %}{{ material.title }} · Senio{% endblock %}
+{% block content %}
+{% with discipline=entry.discipline.name|catalog_label program_name=program.name|catalog_label course=entry.semester|semester_course kind=material.material_type.name|catalog_label format=material.file.name|file_format %}
+<nav class="detail-crumbs" aria-label="Хлебные крошки">
+    <a href="{{ home_url }}">Главная</a><span aria-hidden="true">/</span>
+    <a href="{{ catalog_url }}">Каталог</a><span aria-hidden="true">/</span>
+    <span aria-current="page">{{ material.title }}</span>
+</nav>
+<a class="detail-back" href="{{ discipline_url }}">← К каталогу</a>
+<div class="detail-layout">
+    <section class="detail-main">
+        <p class="detail-label">{% if program.institute.university.slug == "sfedu" %}ЮФУ{% else %}{{ program.institute.university.name|catalog_label }}{% endif %} · {{ program_name }} · {{ course }} курс · {{ entry.semester }} семестр</p>
+        <h1>{{ material.title }}</h1>
+        {% if material.description %}<p class="detail-description">{{ material.description }}</p>{% endif %}
+        <div class="material-tags">
+            <span class="tag">{{ course }} курс</span><span class="tag tag-discipline">{{ discipline }}</span>
+            <span class="tag tag-semester">{{ entry.semester }} семестр</span><span class="tag">{{ kind }}</span>
+            {% if material.academic_year %}<span class="tag tag-semester">{{ material.academic_year }}</span>{% endif %}
+            {% if format %}<span class="tag tag-format">{{ format }}</span>{% endif %}
+        </div>
+        <section class="detail-file">
+            <div class="detail-file-heading">
+                <svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M5 2h9l5 5v15H5z M14 2v6h5 M8 12h8 M8 16h6"/></svg>
+                <div><p class="detail-label">Файл материала</p>
+                    <h2>{% if can_preview %}Предпросмотр{% else %}Скачать для просмотра{% endif %}</h2>
+                    <p class="detail-filename">{{ filename }}</p>
+                </div>
+            </div>
+            <div class="hero-actions">
+                <a class="btn btn-primary" href="{% url 'materials:material-download' material.pk %}">Скачать файл</a>
+                {% if can_preview %}<a class="btn" href="{% url 'materials:material-preview' material.pk %}" target="_blank" rel="noopener">Открыть в новой вкладке</a>{% endif %}
+            </div>
+            {% if text_preview %}<pre class="material-text-preview">{{ text_preview }}</pre>
+            {% elif can_preview %}<iframe class="material-preview" src="{% url 'materials:material-preview' material.pk %}" title="Предпросмотр файла {{ filename }}"></iframe>{% endif %}
+        </section>
+    </section>
+    <aside class="detail-sidebar" aria-labelledby="detail-subject">
+        <p class="detail-label">О материале</p><h2 id="detail-subject">{{ discipline }}</h2>
+        <dl>
+            <div><dt>Направление</dt><dd>{{ program_name }}</dd></div>
+            <div><dt>Курс</dt><dd>{{ course }}</dd></div>
+            <div><dt>Семестр</dt><dd>{{ entry.semester }}</dd></div>
+            <div><dt>Тип</dt><dd>{{ kind }}</dd></div>
+            {% if material.academic_year %}<div><dt>Учебный год</dt><dd>{{ material.academic_year }}</dd></div>{% endif %}
+            {% if format %}<div><dt>Формат</dt><dd>{{ format }}</dd></div>{% endif %}
+            {% if material.size %}<div><dt>Размер</dt><dd>{{ material.size|filesizeformat }}</dd></div>{% endif %}
+            <div><dt>Добавил</dt><dd>{{ material.uploaded_by.get_username|default:"Не указан" }}</dd></div>
+            <div><dt>Добавлено</dt><dd>{{ material.created_at|date:"d.m.Y" }}</dd></div>
+        </dl>
+        <a href="{{ catalog_url }}">Найти другие материалы <span aria-hidden="true">→</span></a>
+    </aside>
+</div>
+{% endwith %}
+{% endblock %}

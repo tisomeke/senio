@@ -119,6 +119,7 @@ The project is currently at an early stage of development.
     ```
 
 6. Open [http://localhost:8000](http://localhost:8000) in your browser.
+   Choose a university, institute and program in the header, then open the [public catalog](http://localhost:8000/catalog/) to browse its curriculum and published materials.
 
 If the application starts successfully, the Senio page will be displayed.
 

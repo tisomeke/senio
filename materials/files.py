@@ -7,7 +7,7 @@ from django.utils.http import content_disposition_header
 
 PREVIEW_CONTENT_TYPES = {
     ".pdf": "application/pdf",
-    ".txt": "text/plain",
+    ".txt": "text/plain; charset=utf-8",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
     ".png": "image/png",
