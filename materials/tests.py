@@ -1266,8 +1266,8 @@ class MaterialUploadViewPostTests(CatalogFixtureMixin, TestCase):
     def setUp(self):
         self.client.force_login(self.user)
 
-    def post_upload(self, upload):
-        data = {
+    def upload_data(self):
+        return {
             "title": "Databases lecture",
             "description": "",
             "material_type": self.material_type.pk,
@@ -1276,9 +1276,12 @@ class MaterialUploadViewPostTests(CatalogFixtureMixin, TestCase):
             "discipline": self.discipline.pk,
             "rights_confirmed": "on",
         }
+
+    def post_upload(self, upload, follow=False):
         return self.client.post(
             reverse("materials:material-upload"),
-            {**data, "file": upload},
+            {**self.upload_data(), "file": upload},
+            follow=follow,
         )
 
     def test_valid_submission_creates_pending_material(self):
@@ -1302,6 +1305,36 @@ class MaterialUploadViewPostTests(CatalogFixtureMixin, TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertFalse(Material.objects.exists())
+
+    def test_valid_submission_shows_success_message(self):
+        response = self.post_upload(
+            SimpleUploadedFile("lecture.pdf", b"%PDF-1.4 test"),
+            follow=True,
+        )
+
+        self.assertContains(response, "Материал отправлен на модерацию.")
+
+    def test_missing_rights_confirmation_shows_field_error(self):
+        data = self.upload_data()
+        data.pop("rights_confirmed")
+
+        response = self.client.post(
+            reverse("materials:material-upload"),
+            {**data, "file": SimpleUploadedFile("lecture.pdf", b"%PDF-1.4 test")},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            "Подтвердите право на распространение материала.",
+        )
+
+    def test_invalid_file_shows_field_error(self):
+        response = self.post_upload(
+            SimpleUploadedFile("archive.exe", b"MZ" + b"\x00" * 16)
+        )
+
+        self.assertContains(response, "Недопустимый формат файла")
 
 
 class MaterialUploadViewTests(TestCase):

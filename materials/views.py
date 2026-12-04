@@ -1,5 +1,6 @@
 """Material pages and delivery of published files through signed URLs."""
 
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
@@ -62,6 +63,10 @@ def material_upload(request):
         form = MaterialUploadForm(request.POST, request.FILES)
         if form.is_valid():
             form.save(uploaded_by=request.user)
+            messages.success(
+                request,
+                "Материал отправлен на модерацию.",
+            )
             return redirect("materials:material-upload")
     else:
         form = MaterialUploadForm()

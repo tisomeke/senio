@@ -6,7 +6,14 @@
 <h1>Добавление материала</h1>
 <form method="post" enctype="multipart/form-data">
     {% csrf_token %}
-    {{ form.as_p }}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+    <p>
+        {{ field.label_tag }}
+        {{ field }}
+        {{ field.errors }}
+    </p>
+    {% endfor %}
     <button type="submit">Отправить на модерацию</button>
 </form>
 {% endblock %}
