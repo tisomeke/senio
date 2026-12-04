@@ -77,6 +77,17 @@ def my_materials(request):
 
 
 @require_GET
+def material_detail(request, pk):
+    """Public page for a published material."""
+    material = _get_published_material(pk)
+    return render(
+        request,
+        "materials/material_detail.html",
+        {"material": material},
+    )
+
+
+@require_GET
 def material_preview(request, pk):
     material = _get_published_material(pk)
     content_type = preview_content_type(material)
