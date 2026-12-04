@@ -43,9 +43,10 @@ disciplines.
 
 | Document | Description |
 |---|---|
-| [Project overview](docs/annotation.md) | official description of the problem, goal, initial version, and limitations |
-| [Open questions and known issues](docs/open-questions.md) | what remains unresolved in the project roadmap |
-| [Git Workflow](dev-docs/git-workflow.md) | rules for branches, commits, Pull Requests, and reviews |
+| [Project overview](annotation.md) | snapshot for the jury; may diverge from the current plan |
+| [Plan and status](ROADMAP.md) | MVP, work order, and open questions |
+| [User Stories](../dev-docs/user-stories/US-MOC.md) | map of user stories |
+| [Git Workflow](../dev-docs/git-workflow.md) | rules for branches, commits, Pull Requests, and reviews |
 
 <br>
 
@@ -72,7 +73,12 @@ their own materials for publication after moderation.
 WIP
 
 ## Project status
-The project is currently at an early stage of development.
+The project is at an early stage. The Django skeleton and Docker
+environment are ready, along with the catalog of educational programs in
+the admin, user registration and login, the material upload form, and
+file delivery via signed URLs. Public catalog and material pages are not
+available yet. See the [ROADMAP](ROADMAP.md) for the current status and
+plan.
 
 ## Developer setup instructions
 
