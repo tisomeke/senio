@@ -1147,6 +1147,61 @@ class MaterialUploadFormLinkageTests(CatalogFixtureMixin, TestCase):
         self.assertNotIn(other, choices)
 
 
+@override_settings(STORAGES=TEST_STORAGES)
+class MaterialUploadFormFileValidationTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+
+    def build_form(self, upload):
+        data = {
+            "title": "Databases lecture",
+            "description": "",
+            "material_type": self.material_type.pk,
+            "program": self.program.pk,
+            "semester": str(self.entry.semester),
+            "discipline": self.discipline.pk,
+            "rights_confirmed": "on",
+        }
+        return MaterialUploadForm(data, {"file": upload})
+
+    def test_valid_file_passes_and_stores_digest(self):
+        content = b"%PDF-1.4 lecture"
+
+        form = self.build_form(SimpleUploadedFile("lecture.pdf", content))
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(
+            form.file_sha256,
+            hashlib.sha256(content).hexdigest(),
+        )
+
+    def test_unsupported_format_is_rejected(self):
+        form = self.build_form(
+            SimpleUploadedFile("archive.exe", b"MZ" + b"\x00" * 16)
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("file", form.errors)
+        self.assertIsNone(form.file_sha256)
+
+    def test_duplicate_file_is_rejected(self):
+        content = b"%PDF-1.4 duplicate"
+        Material.objects.create(
+            title="Existing lecture",
+            material_type=self.material_type,
+            curriculum_entry=self.entry,
+            file=SimpleUploadedFile("existing.pdf", content),
+            sha256=hashlib.sha256(content).hexdigest(),
+            rights_confirmed=True,
+        )
+
+        form = self.build_form(SimpleUploadedFile("renamed.pdf", content))
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("file", form.errors)
+
+
 class MaterialUploadViewTests(TestCase):
     def test_authenticated_user_sees_upload_form(self):
         user = get_user_model().objects.create_user(

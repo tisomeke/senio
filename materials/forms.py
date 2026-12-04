@@ -11,6 +11,8 @@ from catalog.models import (
     MaterialType,
 )
 
+from .validation import FileValidationError, validate_uploaded_file
+
 SEMESTER_CHOICES = [("", "Выберите семестр")] + [
     (number, str(number))
     for number in range(MIN_SEMESTER, MAX_SEMESTER + 1)
@@ -69,6 +71,7 @@ class MaterialUploadForm(forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.curriculum_entry = None
+        self.file_sha256 = None
         self._limit_disciplines_to_selection()
 
     def _limit_disciplines_to_selection(self):
@@ -101,3 +104,12 @@ class MaterialUploadForm(forms.Form):
         else:
             self.curriculum_entry = entry
         return cleaned_data
+
+    def clean_file(self):
+        """Run the technical file checks from #79."""
+        upload = self.cleaned_data["file"]
+        try:
+            self.file_sha256 = validate_uploaded_file(upload)
+        except FileValidationError as error:
+            raise forms.ValidationError(error.message) from error
+        return upload
