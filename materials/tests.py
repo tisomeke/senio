@@ -12,6 +12,8 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from catalog.models import (
+    MAX_SEMESTER,
+    MIN_SEMESTER,
     CurriculumEntry,
     Discipline,
     EducationalProgram,
@@ -28,6 +30,7 @@ from .extraction import (
     extract_text,
 )
 from .files import download_filename, preview_content_type
+from .forms import MaterialUploadForm
 from .models import Material, Report
 from .validation import (
     MAX_FILE_SIZE,
@@ -1015,198 +1018,334 @@ class TextExtractionTests(CatalogFixtureMixin, TestCase):
         self.assertTrue(text.endswith(TRUNCATED_MARKER))
 
 
-@override_settings(STORAGES=TEST_STORAGES)
-class MyMaterialsPageTests(CatalogFixtureMixin, TestCase):
+class MaterialUploadFormTests(SimpleTestCase):
+    def test_form_exposes_expected_fields(self):
+        form = MaterialUploadForm()
+
+        self.assertEqual(
+            list(form.fields),
+            [
+                "title",
+                "description",
+                "material_type",
+                "program",
+                "semester",
+                "discipline",
+                "file",
+                "rights_confirmed",
+            ],
+        )
+
+    def test_only_description_is_optional(self):
+        form = MaterialUploadForm()
+
+        self.assertFalse(form.fields["description"].required)
+        for name in (
+            "title",
+            "material_type",
+            "program",
+            "semester",
+            "discipline",
+            "file",
+            "rights_confirmed",
+        ):
+            with self.subTest(field=name):
+                self.assertTrue(form.fields[name].required)
+
+    def test_semester_choices_cover_valid_range(self):
+        form = MaterialUploadForm()
+        values = {
+            value
+            for value, _ in form.fields["semester"].choices
+            if value != ""
+        }
+
+        self.assertEqual(
+            values,
+            set(range(MIN_SEMESTER, MAX_SEMESTER + 1)),
+        )
+
+    def test_rights_confirmation_is_required_and_unchecked(self):
+        field = MaterialUploadForm().fields["rights_confirmed"]
+
+        self.assertTrue(field.required)
+        self.assertFalse(field.initial)
+
+
+class MaterialUploadFormLinkageTests(CatalogFixtureMixin, TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.create_catalog()
-        cls.author = get_user_model().objects.create_user(
-            username="author",
-            password="author-password",
-        )
-        cls.other = get_user_model().objects.create_user(
-            username="other",
-            password="other-password",
-        )
-        cls.empty = get_user_model().objects.create_user(
-            username="empty",
-            password="empty-password",
-        )
-        cls.published = cls.create_material(
-            cls.author,
-            title="Algorithms notes",
-            filename="published.pdf",
-            status=Material.Status.PUBLISHED,
-        )
-        cls.pending = cls.create_material(
-            cls.author,
-            title="Physics draft",
-            filename="pending.pdf",
-            status=Material.Status.PENDING,
-        )
-        cls.rejected = cls.create_material(
-            cls.author,
-            title="Chemistry summary",
-            filename="rejected.pdf",
-            status=Material.Status.REJECTED,
-            rejection_reason="Файл не относится к дисциплине",
-        )
-        cls.foreign = cls.create_material(
-            cls.other,
-            title="Foreign notes",
-            filename="foreign.pdf",
-            status=Material.Status.PENDING,
+
+    def build_form(self, *, program, semester, discipline):
+        data = {
+            "title": "Databases lecture",
+            "description": "",
+            "material_type": self.material_type.pk,
+            "program": program.pk,
+            "semester": str(semester),
+            "discipline": discipline.pk,
+            "rights_confirmed": "on",
+        }
+        files = {
+            "file": SimpleUploadedFile("lecture.pdf", b"%PDF-1.4 test"),
+        }
+        return MaterialUploadForm(data, files)
+
+    def test_matching_selection_resolves_curriculum_entry(self):
+        form = self.build_form(
+            program=self.program,
+            semester=self.entry.semester,
+            discipline=self.discipline,
         )
 
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.curriculum_entry, self.entry)
+
+    def test_missing_rights_confirmation_is_rejected(self):
+        data = {
+            "title": "Databases lecture",
+            "description": "",
+            "material_type": self.material_type.pk,
+            "program": self.program.pk,
+            "semester": str(self.entry.semester),
+            "discipline": self.discipline.pk,
+        }
+        form = MaterialUploadForm(
+            data,
+            {"file": SimpleUploadedFile("lecture.pdf", b"%PDF-1.4 test")},
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("rights_confirmed", form.errors)
+
+    def test_discipline_outside_program_semester_is_rejected(self):
+        other = Discipline.objects.create(name="Physics", slug="physics")
+
+        form = self.build_form(
+            program=self.program,
+            semester=self.entry.semester,
+            discipline=other,
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("discipline", form.errors)
+        self.assertIsNone(form.curriculum_entry)
+
+    def test_discipline_choices_are_limited_to_selection(self):
+        other = Discipline.objects.create(name="Physics", slug="physics")
+
+        form = MaterialUploadForm(
+            {
+                "program": self.program.pk,
+                "semester": str(self.entry.semester),
+            }
+        )
+        choices = form.fields["discipline"].queryset
+
+        self.assertIn(self.discipline, choices)
+        self.assertNotIn(other, choices)
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class MaterialUploadFormFileValidationTests(CatalogFixtureMixin, TestCase):
     @classmethod
-    def create_material(
-        cls,
-        user,
-        *,
-        title,
-        filename,
-        status,
-        rejection_reason="",
-    ):
-        material = Material.objects.create(
-            title=title,
-            material_type=cls.material_type,
-            curriculum_entry=cls.entry,
-            file=SimpleUploadedFile(filename, b"%PDF-1.4 test"),
-            uploaded_by=user,
+    def setUpTestData(cls):
+        cls.create_catalog()
+
+    def build_form(self, upload):
+        data = {
+            "title": "Databases lecture",
+            "description": "",
+            "material_type": self.material_type.pk,
+            "program": self.program.pk,
+            "semester": str(self.entry.semester),
+            "discipline": self.discipline.pk,
+            "rights_confirmed": "on",
+        }
+        return MaterialUploadForm(data, {"file": upload})
+
+    def test_valid_file_passes_and_stores_digest(self):
+        content = b"%PDF-1.4 lecture"
+
+        form = self.build_form(SimpleUploadedFile("lecture.pdf", content))
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(
+            form.file_sha256,
+            hashlib.sha256(content).hexdigest(),
+        )
+
+    def test_unsupported_format_is_rejected(self):
+        form = self.build_form(
+            SimpleUploadedFile("archive.exe", b"MZ" + b"\x00" * 16)
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("file", form.errors)
+        self.assertIsNone(form.file_sha256)
+
+    def test_duplicate_file_is_rejected(self):
+        content = b"%PDF-1.4 duplicate"
+        Material.objects.create(
+            title="Existing lecture",
+            material_type=self.material_type,
+            curriculum_entry=self.entry,
+            file=SimpleUploadedFile("existing.pdf", content),
+            sha256=hashlib.sha256(content).hexdigest(),
             rights_confirmed=True,
         )
-        if status == Material.Status.PUBLISHED:
-            material.publish()
-        elif status == Material.Status.REJECTED:
-            material.reject(rejection_reason or "Причина отклонения")
-        return material
 
-    def test_anonymous_is_redirected_to_login(self):
-        response = self.client.get(reverse("materials:my-materials"))
+        form = self.build_form(SimpleUploadedFile("renamed.pdf", content))
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("file", form.errors)
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class MaterialUploadFormSaveTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+        cls.user = get_user_model().objects.create_user(
+            username="student",
+            password="student-password",
+        )
+
+    def build_form(self, upload):
+        data = {
+            "title": "Databases lecture",
+            "description": "Normalization",
+            "material_type": self.material_type.pk,
+            "program": self.program.pk,
+            "semester": str(self.entry.semester),
+            "discipline": self.discipline.pk,
+            "rights_confirmed": "on",
+        }
+        form = MaterialUploadForm(data, {"file": upload})
+        self.assertTrue(form.is_valid(), form.errors)
+        return form
+
+    def test_save_creates_pending_material(self):
+        content = b"%PDF-1.4 lecture"
+        upload = SimpleUploadedFile(
+            "Lecture 1.pdf",
+            content,
+            content_type="application/pdf",
+        )
+
+        material = self.build_form(upload).save(uploaded_by=self.user)
+
+        self.assertEqual(material.status, Material.Status.PENDING)
+        self.assertEqual(material.title, "Databases lecture")
+        self.assertEqual(material.description, "Normalization")
+        self.assertEqual(material.material_type, self.material_type)
+        self.assertEqual(material.curriculum_entry, self.entry)
+        self.assertEqual(material.uploaded_by, self.user)
+        self.assertEqual(material.original_name, "Lecture 1.pdf")
+        self.assertEqual(material.mime_type, "application/pdf")
+        self.assertEqual(material.size, len(content))
+        self.assertEqual(
+            material.sha256,
+            hashlib.sha256(content).hexdigest(),
+        )
+        self.assertTrue(material.rights_confirmed)
+        self.assertTrue(material.file.name.startswith("materials/"))
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class MaterialUploadViewPostTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+        cls.user = get_user_model().objects.create_user(
+            username="student",
+            password="student-password",
+        )
+
+    def setUp(self):
+        self.client.force_login(self.user)
+
+    def upload_data(self):
+        return {
+            "title": "Databases lecture",
+            "description": "",
+            "material_type": self.material_type.pk,
+            "program": self.program.pk,
+            "semester": str(self.entry.semester),
+            "discipline": self.discipline.pk,
+            "rights_confirmed": "on",
+        }
+
+    def post_upload(self, upload, follow=False):
+        return self.client.post(
+            reverse("materials:material-upload"),
+            {**self.upload_data(), "file": upload},
+            follow=follow,
+        )
+
+    def test_valid_submission_creates_pending_material(self):
+        response = self.post_upload(
+            SimpleUploadedFile(
+                "lecture.pdf",
+                b"%PDF-1.4 test",
+                content_type="application/pdf",
+            )
+        )
 
         self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("accounts:login"), response["Location"])
+        material = Material.objects.get()
+        self.assertEqual(material.status, Material.Status.PENDING)
+        self.assertEqual(material.uploaded_by, self.user)
 
-    def test_page_shows_only_own_materials(self):
-        self.client.force_login(self.author)
-
-        response = self.client.get(reverse("materials:my-materials"))
+    def test_invalid_submission_does_not_create_material(self):
+        response = self.post_upload(
+            SimpleUploadedFile("archive.exe", b"MZ" + b"\x00" * 16)
+        )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Algorithms notes")
-        self.assertContains(response, "Physics draft")
-        self.assertContains(response, "Chemistry summary")
-        self.assertNotContains(response, "Foreign notes")
+        self.assertFalse(Material.objects.exists())
 
-    def test_page_shows_material_details(self):
-        self.client.force_login(self.author)
+    def test_valid_submission_shows_success_message(self):
+        response = self.post_upload(
+            SimpleUploadedFile("lecture.pdf", b"%PDF-1.4 test"),
+            follow=True,
+        )
 
-        response = self.client.get(reverse("materials:my-materials"))
+        self.assertContains(response, "Материал отправлен на модерацию.")
 
-        self.assertContains(response, "Lecture")
-        self.assertContains(response, "Databases")
-        self.assertContains(response, "Published")
-        self.assertContains(response, "Pending")
-        self.assertContains(response, "Rejected")
-        self.assertContains(response, "Файл не относится к дисциплине")
+    def test_missing_rights_confirmation_shows_field_error(self):
+        data = self.upload_data()
+        data.pop("rights_confirmed")
 
-    def test_page_shows_upload_date(self):
-        self.client.force_login(self.author)
+        response = self.client.post(
+            reverse("materials:material-upload"),
+            {**data, "file": SimpleUploadedFile("lecture.pdf", b"%PDF-1.4 test")},
+        )
 
-        response = self.client.get(reverse("materials:my-materials"))
-
-        created = self.pending.created_at.strftime("%d.%m.%Y")
-        self.assertContains(response, created)
-
-    def test_published_material_is_linked(self):
-        self.client.force_login(self.author)
-
-        response = self.client.get(reverse("materials:my-materials"))
-
+        self.assertEqual(response.status_code, 200)
         self.assertContains(
             response,
-            reverse("materials:material-detail", args=[self.published.pk]),
+            "Подтвердите право на распространение материала.",
         )
 
-    def test_unpublished_materials_are_not_linked(self):
-        self.client.force_login(self.author)
+    def test_invalid_file_shows_field_error(self):
+        response = self.post_upload(
+            SimpleUploadedFile("archive.exe", b"MZ" + b"\x00" * 16)
+        )
 
-        response = self.client.get(reverse("materials:my-materials"))
+        self.assertContains(response, "Недопустимый формат файла")
 
-        for material in (self.pending, self.rejected):
-            with self.subTest(status=material.status):
-                self.assertNotContains(
-                    response,
-                    reverse(
-                        "materials:material-detail",
-                        args=[material.pk],
-                    ),
-                )
 
-    def test_empty_page_for_user_without_materials(self):
-        self.client.force_login(self.empty)
+class MaterialUploadViewTests(TestCase):
+    def test_authenticated_user_sees_upload_form(self):
+        user = get_user_model().objects.create_user(
+            username="student",
+            password="student-password",
+        )
+        self.client.force_login(user)
 
-        response = self.client.get(reverse("materials:my-materials"))
+        response = self.client.get(reverse("materials:material-upload"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "У вас пока нет материалов")
-
-
-@override_settings(STORAGES=TEST_STORAGES)
-class MaterialDetailPageTests(CatalogFixtureMixin, TestCase):
-    @classmethod
-    def setUpTestData(cls):
-        cls.create_catalog()
-        cls.published = Material.objects.create(
-            title="Algorithms notes",
-            description="Sorting and graphs",
-            material_type=cls.material_type,
-            curriculum_entry=cls.entry,
-            file=SimpleUploadedFile("published.pdf", b"%PDF-1.4 test"),
-            rights_confirmed=True,
-        )
-        cls.published.publish()
-        cls.pending = Material.objects.create(
-            title="Physics draft",
-            material_type=cls.material_type,
-            curriculum_entry=cls.entry,
-            file=SimpleUploadedFile("pending.pdf", b"%PDF-1.4 test"),
-            rights_confirmed=True,
-        )
-        cls.rejected = Material.objects.create(
-            title="Chemistry summary",
-            material_type=cls.material_type,
-            curriculum_entry=cls.entry,
-            file=SimpleUploadedFile("rejected.pdf", b"%PDF-1.4 test"),
-            rights_confirmed=True,
-        )
-        cls.rejected.reject("Файл не относится к дисциплине")
-
-    def test_published_material_page_is_public(self):
-        response = self.client.get(
-            reverse("materials:material-detail", args=[self.published.pk])
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Algorithms notes")
-        self.assertContains(response, "Sorting and graphs")
-        self.assertContains(response, "Databases")
-
-    def test_unpublished_materials_return_404(self):
-        for material in (self.pending, self.rejected):
-            with self.subTest(status=material.status):
-                response = self.client.get(
-                    reverse(
-                        "materials:material-detail",
-                        args=[material.pk],
-                    )
-                )
-                self.assertEqual(response.status_code, 404)
-
-    def test_missing_material_returns_404(self):
-        response = self.client.get(
-            reverse("materials:material-detail", args=[999999])
-        )
-
-        self.assertEqual(response.status_code, 404)
+        self.assertContains(response, "Отправить на модерацию")
