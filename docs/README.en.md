@@ -195,7 +195,7 @@ docker compose exec minio sh -c 'mcli alias set local http://127.0.0.1:9000 "$MI
 Files are served only for materials with the `published` status:
 
 - `/materials/<id>/file/` — download: a signed URL with
-  `Content-Disposition: attachment`;
+  `Content-Disposition: attachment`. The download uses the material title from the catalog and retains the file extension;
 - `/materials/<id>/preview/` — preview: `inline` for PDF, TXT, JPG, and
   PNG; other formats, including DOC, DOCX, PPT, and PPTX, are downloaded.
 

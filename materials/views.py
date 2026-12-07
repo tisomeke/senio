@@ -1,6 +1,6 @@
 """Material pages and delivery of published files through signed URLs."""
 
-from django.http import HttpResponseRedirect
+from django.http import FileResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET
@@ -77,6 +77,10 @@ def material_detail(request, pk):
 @require_GET
 def material_download(request, pk):
     material = _get_published_material(pk)
+    if not isinstance(material.file.storage, S3Storage):
+        response = FileResponse(material.file.open("rb"), as_attachment=True, filename=download_filename(material))
+        response["Cache-Control"] = "private, no-store"
+        return response
     return _redirect(_signed_file_url(material, as_attachment=True))
 
 
