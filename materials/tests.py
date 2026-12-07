@@ -27,6 +27,8 @@ from catalog.models import (
 from .admin import ReportAdmin
 from .extraction import (
     EMPTY_TEXT_MESSAGE,
+    MAX_PAGES,
+    READ_ERROR_MESSAGE,
     TEXT_PREVIEW_LIMIT,
     TRUNCATED_MARKER,
     UNSUPPORTED_FORMAT_MESSAGE,
@@ -531,10 +533,22 @@ class MaterialAdminTests(CatalogFixtureMixin, TestCase):
         self.assertContains(response, "Текст для проверки")
 
     def test_change_form_reports_unavailable_text(self):
+        material = Material.objects.create(
+            title="Legacy lecture",
+            material_type=self.material_type,
+            curriculum_entry=self.entry,
+            file=SimpleUploadedFile(
+                "lecture.doc",
+                b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 legacy",
+            ),
+            uploaded_by=self.admin_user,
+            rights_confirmed=True,
+        )
+
         response = self.client.get(
             reverse(
                 "admin:materials_material_change",
-                args=[self.pending.pk],
+                args=[material.pk],
             )
         )
 
@@ -1195,6 +1209,112 @@ class FileValidationEndToEndTests(TestCase):
         self.assertEqual(digest, hashlib.sha256(content).hexdigest())
 
 
+def build_pdf_bytes(page_texts):
+    """Build a minimal valid PDF with one text line per page."""
+    page_count = len(page_texts)
+    catalog_id = 1
+    pages_id = 2
+    first_page_id = 3
+    page_ids = [first_page_id + index for index in range(page_count)]
+    first_content_id = first_page_id + page_count
+    content_ids = [
+        first_content_id + index for index in range(page_count)
+    ]
+    font_id = first_content_id + page_count
+
+    objects = {
+        catalog_id: f"<< /Type /Catalog /Pages {pages_id} 0 R >>",
+        pages_id: (
+            "<< /Type /Pages /Kids ["
+            + " ".join(f"{page_id} 0 R" for page_id in page_ids)
+            + f"] /Count {page_count} >>"
+        ),
+        font_id: (
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+            "/Encoding /WinAnsiEncoding >>"
+        ),
+    }
+    for page_id, content_id in zip(page_ids, content_ids):
+        objects[page_id] = (
+            "<< /Type /Page "
+            f"/Parent {pages_id} 0 R /MediaBox [0 0 612 792] "
+            f"/Resources << /Font << /F1 {font_id} 0 R >> >> "
+            f"/Contents {content_id} 0 R >>"
+        )
+    for content_id, text in zip(content_ids, page_texts):
+        escaped = (
+            text.replace("\\", "\\\\")
+            .replace("(", "\\(")
+            .replace(")", "\\)")
+        )
+        stream = f"BT /F1 24 Tf 72 700 Td ({escaped}) Tj ET"
+        objects[content_id] = (
+            f"<< /Length {len(stream)} >>\n"
+            f"stream\n{stream}\nendstream"
+        )
+
+    output = bytearray(b"%PDF-1.4\n")
+    offsets = {}
+    for object_id in sorted(objects):
+        offsets[object_id] = len(output)
+        output += (
+            f"{object_id} 0 obj\n{objects[object_id]}\nendobj\n"
+        ).encode("latin-1")
+
+    xref_offset = len(output)
+    size = max(objects) + 1
+    output += f"xref\n0 {size}\n".encode("ascii")
+    output += b"0000000000 65535 f \n"
+    for object_id in range(1, size):
+        output += (
+            f"{offsets[object_id]:010d} 00000 n \n"
+        ).encode("ascii")
+    output += (
+        f"trailer\n<< /Size {size} /Root {catalog_id} 0 R >>\n"
+        f"startxref\n{xref_offset}\n%%EOF\n"
+    ).encode("ascii")
+    return bytes(output)
+
+
+def build_docx_bytes(paragraphs):
+    """Build a minimal DOCX archive with one text run per paragraph."""
+    document = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/'
+        'wordprocessingml/2006/main"><w:body>'
+        + "".join(
+            f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"
+            for text in paragraphs
+        )
+        + "</w:body></w:document>"
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", document)
+    return buffer.getvalue()
+
+
+def build_pptx_bytes(slides):
+    """Build a minimal PPTX archive with one text run per slide."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for index, texts in enumerate(slides, start=1):
+            paragraphs = "".join(
+                f"<a:p><a:r><a:t>{text}</a:t></a:r></a:p>"
+                for text in texts
+            )
+            slide = (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<p:sld xmlns:a="http://schemas.openxmlformats.org/'
+                'drawingml/2006/main" xmlns:p="http://schemas.'
+                'openxmlformats.org/presentationml/2006/main">'
+                f"<p:cSld><p:spTree>{paragraphs}</p:spTree></p:cSld>"
+                "</p:sld>"
+            )
+            archive.writestr(f"ppt/slides/slide{index}.xml", slide)
+    return buffer.getvalue()
+
+
 @override_settings(STORAGES=TEST_STORAGES)
 class TextExtractionTests(CatalogFixtureMixin, TestCase):
     @classmethod
@@ -1226,10 +1346,10 @@ class TextExtractionTests(CatalogFixtureMixin, TestCase):
 
         self.assertEqual(extract_text(material), "Текст")
 
-    def test_other_formats_report_unavailable(self):
+    def test_legacy_format_reports_unavailable(self):
         material = self.create_material(
-            filename="lecture.pdf",
-            content=b"%PDF-1.4 test",
+            filename="lecture.doc",
+            content=b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 legacy",
         )
 
         self.assertEqual(
@@ -1255,6 +1375,110 @@ class TextExtractionTests(CatalogFixtureMixin, TestCase):
 
         self.assertLess(len(text), TEXT_PREVIEW_LIMIT + 100)
         self.assertTrue(text.endswith(TRUNCATED_MARKER))
+
+    def test_pdf_file_returns_text(self):
+        material = self.create_material(
+            filename="lecture.pdf",
+            content=build_pdf_bytes(["Databases lecture"]),
+        )
+
+        self.assertIn("Databases lecture", extract_text(material))
+
+    def test_docx_file_returns_text(self):
+        material = self.create_material(
+            filename="lecture.docx",
+            content=build_docx_bytes(["Лекция", "Вторая строка"]),
+        )
+
+        self.assertEqual(
+            extract_text(material),
+            "Лекция\nВторая строка",
+        )
+
+    def test_pptx_file_returns_text(self):
+        material = self.create_material(
+            filename="slides.pptx",
+            content=build_pptx_bytes(
+                [["Первый слайд"], ["Второй слайд"]]
+            ),
+        )
+
+        self.assertEqual(
+            extract_text(material),
+            "Первый слайд\nВторой слайд",
+        )
+
+    def test_pdf_stops_at_page_limit(self):
+        material = self.create_material(
+            filename="big.pdf",
+            content=build_pdf_bytes(
+                [f"Page {number}" for number in range(MAX_PAGES + 5)]
+            ),
+        )
+
+        text = extract_text(material)
+
+        self.assertIn("Page 1", text)
+        self.assertTrue(text.endswith(TRUNCATED_MARKER))
+
+    def test_pptx_stops_at_slide_limit(self):
+        material = self.create_material(
+            filename="big.pptx",
+            content=build_pptx_bytes(
+                [[f"Slide {number}"] for number in range(MAX_PAGES + 5)]
+            ),
+        )
+
+        text = extract_text(material)
+
+        self.assertIn("Slide 1", text)
+        self.assertTrue(text.endswith(TRUNCATED_MARKER))
+
+    def test_broken_pdf_reports_read_error(self):
+        material = self.create_material(
+            filename="broken.pdf",
+            content=b"%PDF-1.4 not really a pdf",
+        )
+
+        self.assertEqual(extract_text(material), READ_ERROR_MESSAGE)
+
+    def test_broken_docx_reports_read_error(self):
+        material = self.create_material(
+            filename="broken.docx",
+            content=b"PK\x03\x04 broken archive",
+        )
+
+        self.assertEqual(extract_text(material), READ_ERROR_MESSAGE)
+
+    def test_broken_pptx_reports_read_error(self):
+        material = self.create_material(
+            filename="broken.pptx",
+            content=b"not a zip at all",
+        )
+
+        self.assertEqual(extract_text(material), READ_ERROR_MESSAGE)
+
+    def test_legacy_ppt_reports_unavailable(self):
+        material = self.create_material(
+            filename="slides.ppt",
+            content=b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 legacy",
+        )
+
+        self.assertEqual(
+            extract_text(material),
+            UNSUPPORTED_FORMAT_MESSAGE,
+        )
+
+    def test_image_reports_unavailable(self):
+        material = self.create_material(
+            filename="scan.jpg",
+            content=b"\xff\xd8\xff\xe0 scan",
+        )
+
+        self.assertEqual(
+            extract_text(material),
+            UNSUPPORTED_FORMAT_MESSAGE,
+        )
 
 
 class MaterialUploadFormTests(SimpleTestCase):
