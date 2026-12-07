@@ -50,6 +50,21 @@
             <div><dt>Добавлено</dt><dd>{{ material.created_at|date:"d.m.Y" }}</dd></div>
         </dl>
         <a href="{{ catalog_url }}">Найти другие материалы <span aria-hidden="true">→</span></a>
+        <section class="detail-report" aria-labelledby="report-heading">
+            <p class="detail-label">Жалоба</p>
+            <h2 id="report-heading">Сообщить о проблеме</h2>
+            {% if user.is_authenticated %}
+            <form method="post" action="{% url 'materials:material-report' material.pk %}">
+                {% csrf_token %}
+                {{ report_form.non_field_errors }}
+                <p>{{ report_form.reason.label_tag }} {{ report_form.reason }} {{ report_form.reason.errors }}</p>
+                <p>{{ report_form.comment.label_tag }} {{ report_form.comment }} {{ report_form.comment.errors }}</p>
+                <button type="submit" class="btn">Отправить жалобу</button>
+            </form>
+            {% else %}
+            <p><a href="{% url 'accounts:login' %}?next={{ request.path|urlencode }}">Войдите</a>, чтобы сообщить о проблеме с материалом.</p>
+            {% endif %}
+        </section>
     </aside>
 </div>
 {% endwith %}

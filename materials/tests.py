@@ -24,6 +24,7 @@ from catalog.models import (
     University,
 )
 
+from .admin import ReportAdmin
 from .extraction import (
     EMPTY_TEXT_MESSAGE,
     TEXT_PREVIEW_LIMIT,
@@ -32,7 +33,7 @@ from .extraction import (
     extract_text,
 )
 from .files import download_filename, preview_content_type
-from .forms import MaterialUploadForm
+from .forms import MaterialUploadForm, ReportForm
 from .models import Material, Report
 from .validation import (
     MAX_FILE_SIZE,
@@ -688,6 +689,219 @@ class MaterialFileAccessTests(CatalogFixtureMixin, TestCase):
         )
 
         self.assertEqual(response.status_code, 404)
+
+
+class ReportFormTests(SimpleTestCase):
+    def test_form_exposes_reason_and_comment(self):
+        form = ReportForm()
+
+        self.assertEqual(list(form.fields), ["reason", "comment"])
+        self.assertTrue(form.fields["reason"].required)
+        self.assertFalse(form.fields["comment"].required)
+
+    def test_reason_choices_match_model(self):
+        form = ReportForm()
+        values = [value for value, _ in form.fields["reason"].choices]
+
+        self.assertEqual(
+            values,
+            ["", *[value for value, _ in Report.Reason.choices]],
+        )
+
+    def test_valid_report_is_accepted(self):
+        form = ReportForm({
+            "reason": Report.Reason.INCORRECT_CONTENT,
+            "comment": "Опечатка",
+        })
+
+        self.assertTrue(form.is_valid())
+
+    def test_comment_is_optional(self):
+        form = ReportForm({"reason": Report.Reason.OTHER})
+
+        self.assertTrue(form.is_valid())
+
+    def test_empty_reason_is_rejected(self):
+        form = ReportForm({"reason": "", "comment": "Текст"})
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("reason", form.errors)
+
+    def test_unknown_reason_is_rejected(self):
+        form = ReportForm({"reason": "unknown"})
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("reason", form.errors)
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class MaterialReportTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+        cls.user = get_user_model().objects.create_user(
+            username="student",
+            password="student-password",
+        )
+        cls.published = cls.create_material("lecture.pdf")
+        cls.published.publish()
+        cls.pending = cls.create_material("pending.pdf")
+
+    @classmethod
+    def create_material(cls, filename):
+        return Material.objects.create(
+            title="Material",
+            material_type=cls.material_type,
+            curriculum_entry=cls.entry,
+            file=SimpleUploadedFile(filename, b"test file"),
+            rights_confirmed=True,
+        )
+
+    def report_url(self, material):
+        return reverse("materials:material-report", args=[material.pk])
+
+    def test_authenticated_user_creates_report(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            self.report_url(self.published),
+            {
+                "reason": Report.Reason.INCORRECT_CONTENT,
+                "comment": "Опечатка",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        report = Report.objects.get()
+        self.assertEqual(report.material, self.published)
+        self.assertEqual(report.user, self.user)
+        self.assertEqual(report.reason, Report.Reason.INCORRECT_CONTENT)
+        self.assertEqual(report.comment, "Опечатка")
+        self.assertEqual(report.status, Report.Status.OPEN)
+
+    def test_report_without_reason_is_not_saved(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            self.report_url(self.published),
+            {"reason": "", "comment": "Текст"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Report.objects.exists())
+        self.assertContains(
+            response,
+            "Выберите причину жалобы.",
+            status_code=400,
+        )
+
+    def test_guest_is_redirected_to_login(self):
+        response = self.client.post(
+            self.report_url(self.published),
+            {"reason": Report.Reason.OTHER},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("accounts:login"), response["Location"])
+        self.assertFalse(Report.objects.exists())
+
+    def test_report_for_unpublished_material_returns_404(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            self.report_url(self.pending),
+            {"reason": Report.Reason.OTHER},
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(Report.objects.exists())
+
+    def test_form_is_shown_to_authenticated_user(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse(
+                "materials:material-detail",
+                args=[self.published.pk],
+            )
+        )
+
+        self.assertContains(response, "Сообщить о проблеме")
+
+    def test_guest_sees_login_prompt(self):
+        response = self.client.get(
+            reverse(
+                "materials:material-detail",
+                args=[self.published.pk],
+            )
+        )
+
+        self.assertContains(response, "Войдите")
+        self.assertNotContains(response, 'name="reason"')
+
+
+class ReportAdminConfigTests(SimpleTestCase):
+    def test_admin_lists_report_columns(self):
+        for field in ("material", "reason", "status", "user", "created_at"):
+            with self.subTest(field=field):
+                self.assertIn(field, ReportAdmin.list_display)
+
+    def test_admin_filters_by_status_and_reason(self):
+        self.assertIn("status", ReportAdmin.list_filter)
+        self.assertIn("reason", ReportAdmin.list_filter)
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class ReportAdminTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+        cls.admin_user = get_user_model().objects.create_superuser(
+            username="admin",
+            email="admin@example.com",
+            password="admin-password",
+        )
+        cls.material = Material.objects.create(
+            title="Reported lecture",
+            material_type=cls.material_type,
+            curriculum_entry=cls.entry,
+            file=SimpleUploadedFile("lecture.pdf", b"test file"),
+            rights_confirmed=True,
+        )
+        cls.material.publish()
+        Report.objects.create(
+            material=cls.material,
+            user=cls.admin_user,
+            reason=Report.Reason.INCORRECT_CONTENT,
+            comment="Опечатка",
+        )
+
+    def setUp(self):
+        self.client.force_login(self.admin_user)
+
+    def test_report_is_visible_in_changelist(self):
+        response = self.client.get(
+            reverse("admin:materials_report_changelist")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Reported lecture")
+
+    def test_changelist_filters_by_status_and_reason(self):
+        matching = self.client.get(
+            reverse("admin:materials_report_changelist"),
+            {
+                "status": Report.Status.OPEN,
+                "reason": Report.Reason.INCORRECT_CONTENT,
+            },
+        )
+        self.assertContains(matching, "Reported lecture")
+
+        empty = self.client.get(
+            reverse("admin:materials_report_changelist"),
+            {"status": Report.Status.RESOLVED},
+        )
+        self.assertNotContains(empty, "Reported lecture")
 
 
 class MaterialFileRulesTests(SimpleTestCase):
