@@ -1,7 +1,9 @@
 """Material pages and delivery of published files through signed URLs."""
 
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.http import FileResponse, HttpResponseRedirect
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET
 from storages.backends.s3 import S3Storage
@@ -10,6 +12,7 @@ from catalog.views import navigation
 
 from .extraction import extract_text, is_text_format
 from .files import content_disposition, download_filename, preview_content_type
+from .forms import MaterialUploadForm
 from .models import Material
 
 SIGNED_URL_EXPIRE_SECONDS = 300
@@ -84,13 +87,39 @@ def material_download(request, pk):
     return _redirect(_signed_file_url(material, as_attachment=True))
 
 
-@require_GET
 def material_upload(request):
-    """Access gate for the future upload form (US-04)."""
     context = navigation(request)
     context["selector_action"] = reverse("catalog:index")
-    template = "materials/upload_placeholder.html" if request.user.is_authenticated else "materials/upload_guest.html"
-    return render(request, template, context)
+
+    if not request.user.is_authenticated:
+        return render(request, "materials/upload_guest.html", context)
+
+    if request.method == "POST":
+        form = MaterialUploadForm(request.POST, request.FILES)
+        if form.is_valid():
+            form.save(uploaded_by=request.user)
+            messages.success(request, "Материал отправлен на модерацию.")
+            return redirect("materials:material-upload")
+    else:
+        form = MaterialUploadForm()
+
+    context["form"] = form
+    return render(request, "materials/upload.html", context)
+
+
+@login_required
+def my_materials(request):
+    materials = Material.objects.filter(
+        uploaded_by=request.user,
+    ).select_related(
+        "material_type",
+        "curriculum_entry__discipline",
+    )
+    return render(
+        request,
+        "materials/my_materials.html",
+        {"materials": materials},
+    )
 
 
 @require_GET

@@ -43,9 +43,10 @@ disciplines.
 
 | Document | Description |
 |---|---|
-| [Project overview](docs/annotation.md) | official description of the problem, goal, initial version, and limitations |
-| [Open questions and known issues](docs/open-questions.md) | what remains unresolved in the project roadmap |
-| [Git Workflow](dev-docs/git-workflow.md) | rules for branches, commits, Pull Requests, and reviews |
+| [Project overview](annotation.md) | snapshot for the jury; may diverge from the current plan |
+| [Plan and status](ROADMAP.md) | MVP, work order, and open questions |
+| [User Stories](../dev-docs/user-stories/US-MOC.md) | map of user stories |
+| [Git Workflow](../dev-docs/git-workflow.md) | rules for branches, commits, Pull Requests, and reviews |
 
 <br>
 
@@ -72,7 +73,12 @@ their own materials for publication after moderation.
 WIP
 
 ## Project status
-The project is currently at an early stage of development.
+The project is at an early stage. The Django skeleton and Docker
+environment are ready, along with the catalog of educational programs in
+the admin, user registration and login, the material upload form, and
+file delivery via signed URLs. Public catalog and material pages are not
+available yet. See the [ROADMAP](ROADMAP.md) for the current status and
+plan.
 
 ## Developer setup instructions
 
@@ -101,7 +107,15 @@ The project is currently at an early stage of development.
 > Important: each developer must create their own `.env`; keys must not be exposed in git.
 
 > [!NOTE]
-> The `DB_NAME`, `DB_USER`, and `DB_PASSWORD` variables from `.env` are used by the `db` service in `compose.yaml` to create the PostgreSQL database and by Django to connect to it. The host (`db`) and port (`5432`) are specified in `config/settings.py`.
+> The `DB_NAME`, `DB_USER`, and `DB_PASSWORD` variables from `.env` are used by the `db` service in `compose.yaml` to create the PostgreSQL database and by Django to connect to it. Django reads the host and port from `DB_HOST` and `DB_PORT` (`db` and `5432` in the template).
+
+> [!IMPORTANT]
+> `.env.example` is for local development (`DEBUG=True`). For production, set `DEBUG=False`, use a new `SECRET_KEY` and unique passwords/keys, and configure `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS`. List values in `.env` are comma-separated; CSRF origins include a scheme, for example `https://senio.dynv6.net`. Behind Caddy, Django trusts `X-Forwarded-Proto`; Caddy must set this header itself. Set `SECURE_COOKIES=True` when HTTPS is the public entry point.
+
+> The Compose web port is bound to the host loopback interface. Do not expose it directly to the internet while Django trusts `X-Forwarded-Proto`; public HTTPS traffic must go through the configured reverse proxy.
+
+> [!NOTE]
+> `STATIC_ROOT` identifies the output directory for `collectstatic`. This repository does not configure Caddy to serve that directory. For production, also set `AWS_S3_PUBLIC_ENDPOINT_URL` to an actual HTTPS route for the S3 API: `localhost` and `minio` are only reachable locally/from Docker. Check the server's Caddy configuration for MinIO and static-file routes before deployment.
 
 > [!WARNING]
 > If the `postgres_data` volume was created by an older PostgreSQL version, its data is incompatible with PostgreSQL 18. In a local environment without important data, recreate the volume with `docker compose down -v` and then run `docker compose up --build` again. This command deletes the local database data.

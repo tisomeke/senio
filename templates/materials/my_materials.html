@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+
+{% block title %}Мои материалы — Senio{% endblock %}
+
+{% block content %}
+<h1>Мои материалы</h1>
+
+{% if materials %}
+<table>
+    <thead>
+        <tr>
+            <th>Название</th>
+            <th>Тип</th>
+            <th>Дисциплина</th>
+            <th>Статус</th>
+            <th>Дата</th>
+            <th>Причина отклонения</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for material in materials %}
+        <tr>
+            <td>
+                {% if material.status == "published" %}
+                <a href="{% url 'materials:material-detail' material.pk %}">{{ material.title }}</a>
+                {% else %}
+                {{ material.title }}
+                {% endif %}
+            </td>
+            <td>{{ material.material_type.name }}</td>
+            <td>{{ material.curriculum_entry.discipline.name }}</td>
+            <td>{{ material.get_status_display }}</td>
+            <td>{{ material.created_at|date:"d.m.Y" }}</td>
+            <td>{% if material.rejection_reason %}{{ material.rejection_reason }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>У вас пока нет материалов.</p>
+{% endif %}
+{% endblock %}
