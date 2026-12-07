@@ -133,6 +133,7 @@ plan.
     ```
 
 6. Open [http://localhost:8000](http://localhost:8000) in your browser.
+   Choose a university, institute and program in the header, then open the [public catalog](http://localhost:8000/catalog/) to browse its curriculum and published materials.
 
 If the application starts successfully, the Senio page will be displayed.
 
@@ -208,7 +209,7 @@ docker compose exec minio sh -c 'mcli alias set local http://127.0.0.1:9000 "$MI
 Files are served only for materials with the `published` status:
 
 - `/materials/<id>/file/` — download: a signed URL with
-  `Content-Disposition: attachment`;
+  `Content-Disposition: attachment`. The download uses the material title from the catalog and retains the file extension;
 - `/materials/<id>/preview/` — preview: `inline` for PDF, TXT, JPG, and
   PNG; other formats, including DOC, DOCX, PPT, and PPTX, are downloaded.
 

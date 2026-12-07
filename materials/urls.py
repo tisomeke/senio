@@ -7,6 +7,7 @@ from . import views
 app_name = "materials"
 
 urlpatterns = [
+    path("materials/<int:pk>/", views.material_detail, name="material-detail"),
     path(
         "materials/upload/",
         views.material_upload,

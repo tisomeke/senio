@@ -6,6 +6,8 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from catalog.models import University
+
 PASSWORD = "StrongPass-2026"
 
 
@@ -14,6 +16,19 @@ def login_url_with_next(target):
 
 
 class SignUpTests(TestCase):
+    def test_auth_pages_show_navigation_from_return_link(self):
+        university = University.objects.create(name="University", slug="university")
+        institute = university.institutes.create(name="Institute", slug="institute")
+        institute.programs.create(name="First", code="01", slug="first")
+        program = institute.programs.create(name="Second", code="02", slug="second")
+        target = reverse("accounts:profile", query={"program": program.pk})
+        for route in ("accounts:login", "accounts:signup"):
+            with self.subTest(route=route):
+                response = self.client.get(reverse(route), {"next": target})
+                self.assertEqual(response.context["program"], program)
+                self.assertContains(response, 'aria-label="Учебная программа"')
+                self.assertContains(response, f'action="{reverse("catalog:index")}"')
+
     def test_signup_page_is_available(self):
         response = self.client.get(reverse("accounts:signup"))
 
@@ -24,6 +39,7 @@ class SignUpTests(TestCase):
             reverse("accounts:signup"),
             {
                 "username": "student",
+                "email": "student@example.org",
                 "password1": PASSWORD,
                 "password2": PASSWORD,
             },
@@ -31,7 +47,7 @@ class SignUpTests(TestCase):
 
         self.assertRedirects(response, reverse("accounts:login"))
         self.assertTrue(
-            get_user_model().objects.filter(username="student").exists()
+            get_user_model().objects.filter(username="student", email="student@example.org").exists()
         )
 
     def test_signup_rejects_weak_password(self):
@@ -39,6 +55,7 @@ class SignUpTests(TestCase):
             reverse("accounts:signup"),
             {
                 "username": "student",
+                "email": "student@example.org",
                 "password1": "12345678",
                 "password2": "12345678",
             },
@@ -46,7 +63,7 @@ class SignUpTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertFalse(
-            get_user_model().objects.filter(username="student").exists()
+            get_user_model().objects.filter(username="student", email="student@example.org").exists()
         )
 
     def test_signup_rejects_taken_username(self):
@@ -59,6 +76,7 @@ class SignUpTests(TestCase):
             reverse("accounts:signup"),
             {
                 "username": "student",
+                "email": "student@example.org",
                 "password1": PASSWORD,
                 "password2": PASSWORD,
             },
@@ -76,6 +94,7 @@ class SignUpTests(TestCase):
             reverse("accounts:signup"),
             {
                 "username": "student",
+                "email": "student@example.org",
                 "password1": PASSWORD,
                 "password2": PASSWORD,
                 "next": target,
@@ -90,6 +109,7 @@ class LoginTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.user = get_user_model().objects.create_user(
+            email="student@example.org",
             username="student",
             password=PASSWORD,
         )
@@ -102,7 +122,7 @@ class LoginTests(TestCase):
     def test_login_redirects_to_home(self):
         response = self.client.post(
             reverse("accounts:login"),
-            {"username": "student", "password": PASSWORD},
+            {"email": "Student@example.org", "password": PASSWORD},
         )
 
         self.assertRedirects(response, reverse("home"))
@@ -110,7 +130,7 @@ class LoginTests(TestCase):
     def test_login_with_wrong_password_stays_on_page(self):
         response = self.client.post(
             reverse("accounts:login"),
-            {"username": "student", "password": "wrong-password"},
+            {"email": "Student@example.org", "password": "wrong-password"},
         )
 
         self.assertEqual(response.status_code, 200)
@@ -120,7 +140,7 @@ class LoginTests(TestCase):
         target = reverse("materials:material-upload")
         response = self.client.post(
             login_url_with_next(target),
-            {"username": "student", "password": PASSWORD},
+            {"email": "Student@example.org", "password": PASSWORD},
         )
 
         self.assertEqual(response.status_code, 302)
@@ -159,13 +179,14 @@ class ProtectedPageTests(TestCase):
             password=PASSWORD,
         )
 
-    def test_guest_is_redirected_to_login(self):
+    def test_guest_can_choose_login_or_signup_before_upload(self):
         target = reverse("materials:material-upload")
 
         response = self.client.get(target)
 
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(response["Location"], login_url_with_next(target))
+        self.assertTemplateUsed(response, "materials/upload_guest.html")
+        for route in ("accounts:login", "accounts:signup"):
+            self.assertContains(response, f'href="{reverse(route)}?next={quote(target)}"')
 
     def test_authenticated_user_opens_page(self):
         self.client.force_login(self.user)
@@ -184,15 +205,24 @@ class NavigationTests(TestCase):
         )
 
     def test_guest_sees_login_and_signup_links(self):
-        response = self.client.get(reverse("home"))
+        self.assertContains(self.client.get(reverse("home")), '<span class="profile-name">Профиль</span>', html=True)
+        profile = reverse("accounts:profile")
+        self.assertContains(self.client.get(reverse("home")), f'href="{profile}"')
+        response = self.client.get(profile)
+        for field in ("university", "institute", "program"):
+            self.assertContains(response, f'<select name="{field}"')
 
         self.assertContains(response, reverse("accounts:login"))
         self.assertContains(response, reverse("accounts:signup"))
 
     def test_authenticated_user_sees_username_and_logout(self):
         self.client.force_login(self.user)
+        self.assertContains(self.client.get(reverse("home")), '<span class="profile-name">student</span>', html=True)
 
-        response = self.client.get(reverse("home"))
+        response = self.client.get(reverse("accounts:profile"))
 
+        self.assertContains(response, "Профиль студента")
+        self.assertContains(response, "Мои материалы")
+        self.assertContains(response, "У тебя пока нет отправленных материалов.")
         self.assertContains(response, "student")
         self.assertContains(response, reverse("accounts:logout"))

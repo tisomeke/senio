@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Добавление материала · Senio{% endblock %}
+{% block content %}
+<section class="auth-page" aria-labelledby="upload-heading">
+    <p class="hero-label">Добавление материала</p>
+    <h1 id="upload-heading">Сначала войди в профиль</h1>
+    <p class="auth-description">Войди в Senio или создай профиль, чтобы продолжить.</p>
+    <p class="auth-note">Просматривать и скачивать опубликованные материалы можно без регистрации.</p>
+    <div class="hero-actions">
+        <a class="btn btn-primary" href="{% url 'accounts:login' %}?next={{ upload_url|urlencode }}">Войти</a>
+        <a class="btn" href="{% url 'accounts:signup' %}?next={{ upload_url|urlencode }}">Зарегистрироваться</a>
+    </div>
+</section>
+{% endblock %}

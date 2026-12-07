@@ -1,8 +1,9 @@
 import os
 from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import path, reverse
 
 from config.settings import _env_bool, _env_list
@@ -41,7 +42,7 @@ class EnvironmentSettingTests(SimpleTestCase):
                 _env_bool("SENIO_TEST_BOOL")
 
 
-class PageTests(SimpleTestCase):
+class PageTests(TestCase):
 
     def test_home_page(self):
         response = self.client.get(reverse("home"))
@@ -49,6 +50,17 @@ class PageTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "home.html")
         self.assertTemplateUsed(response, "base.html")
+        self.assertContains(response, f'href="{reverse("materials:material-upload")}"')
+        self.assertContains(response, "Профиль")
+        self.assertContains(response, 'id="theme-toggle"')
+        self.assertContains(response, f'href="{reverse("accounts:signup")}" class="btn btn-primary">Создать профиль')
+        self.assertContains(response, f'href="{reverse("catalog:index")}" class="btn">Перейти в каталог')
+
+    def test_signed_in_home_links_to_profile(self):
+        self.client.force_login(get_user_model().objects.create_user(username="student"))
+        response = self.client.get(reverse("home"))
+        self.assertContains(response, f'href="{reverse("accounts:profile")}" class="btn btn-primary">Открыть профиль')
+        self.assertNotContains(response, "Создать профиль")
 
     @override_settings(DEBUG=False)
     def test_404_page(self):

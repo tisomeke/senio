@@ -2,11 +2,15 @@
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponseRedirect
+from django.http import FileResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_GET
 from storages.backends.s3 import S3Storage
 
+from catalog.views import navigation
+
+from .extraction import extract_text, is_text_format
 from .files import content_disposition, download_filename, preview_content_type
 from .forms import MaterialUploadForm
 from .models import Material
@@ -51,31 +55,60 @@ def _redirect(url):
 
 
 @require_GET
+def material_detail(request, pk):
+    material = _get_published_material(pk)
+    entry = material.curriculum_entry
+    selection = {
+        "university": entry.program.institute.university_id,
+        "institute": entry.program.institute_id,
+        "program": entry.program_id,
+    }
+    return render(request, "materials/detail.html", {
+        **navigation(request, selection=selection),
+        "selector_action": reverse("catalog:index"),
+        "discipline_url": reverse("catalog:index", query={
+            **selection, "discipline": entry.discipline_id, "semester": entry.semester,
+        }),
+        "material": material,
+        "entry": entry,
+        "can_preview": bool(preview_content_type(material)),
+        "text_preview": extract_text(material) if is_text_format(material) else None,
+        "filename": download_filename(material),
+    })
+
+
+@require_GET
 def material_download(request, pk):
     material = _get_published_material(pk)
+    if not isinstance(material.file.storage, S3Storage):
+        response = FileResponse(material.file.open("rb"), as_attachment=True, filename=download_filename(material))
+        response["Cache-Control"] = "private, no-store"
+        return response
     return _redirect(_signed_file_url(material, as_attachment=True))
 
 
-@login_required
 def material_upload(request):
-    """Upload form for a new material (US-04)."""
+    context = navigation(request)
+    context["selector_action"] = reverse("catalog:index")
+
+    if not request.user.is_authenticated:
+        return render(request, "materials/upload_guest.html", context)
+
     if request.method == "POST":
         form = MaterialUploadForm(request.POST, request.FILES)
         if form.is_valid():
             form.save(uploaded_by=request.user)
-            messages.success(
-                request,
-                "Материал отправлен на модерацию.",
-            )
+            messages.success(request, "Материал отправлен на модерацию.")
             return redirect("materials:material-upload")
     else:
         form = MaterialUploadForm()
-    return render(request, "materials/upload.html", {"form": form})
+
+    context["form"] = form
+    return render(request, "materials/upload.html", context)
 
 
 @login_required
 def my_materials(request):
-    """List materials uploaded by the current user."""
     materials = Material.objects.filter(
         uploaded_by=request.user,
     ).select_related(
@@ -86,17 +119,6 @@ def my_materials(request):
         request,
         "materials/my_materials.html",
         {"materials": materials},
-    )
-
-
-@require_GET
-def material_detail(request, pk):
-    """Public page for a published material."""
-    material = _get_published_material(pk)
-    return render(
-        request,
-        "materials/material_detail.html",
-        {"material": material},
     )
 
 

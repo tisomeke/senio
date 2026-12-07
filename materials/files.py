@@ -7,7 +7,7 @@ from django.utils.http import content_disposition_header
 
 PREVIEW_CONTENT_TYPES = {
     ".pdf": "application/pdf",
-    ".txt": "text/plain",
+    ".txt": "text/plain; charset=utf-8",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
     ".png": "image/png",
@@ -25,10 +25,12 @@ def preview_content_type(material):
 
 def download_filename(material):
     """Return a safe file name for the Content-Disposition header."""
-    name = material.original_name or material.file.name
-    name = Path(name).name
-    name = _CONTROL_CHARACTERS.sub("", name).strip()
-    return name or DEFAULT_FILENAME
+    suffix = Path(material.file.name).suffix
+    name = _CONTROL_CHARACTERS.sub("", material.title)
+    name = re.sub(r'[<>:"/\\|?*]', "_", name).strip(" .") or DEFAULT_FILENAME
+    if suffix and not name.lower().endswith(suffix.lower()):
+        return name + suffix
+    return name
 
 
 def content_disposition(as_attachment, filename):

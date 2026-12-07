@@ -134,6 +134,7 @@ WIP
     ```
 
 6. Откройте в браузере [http://localhost:8000](http://localhost:8000).
+   Выберите университет, институт и программу в шапке. Кнопка «Перейти в каталог» открывает [учебный план и опубликованные материалы выбранной программы](http://localhost:8000/catalog/).
 
 При успешном запуске отобразится страница Senio.
 
@@ -211,7 +212,7 @@ docker compose exec minio sh -c 'mcli alias set local http://127.0.0.1:9000 "$MI
 Файлы отдаются только для материалов в статусе `published`:
 
 - `/materials/<id>/file/` — скачивание: подписанная ссылка с
-  `Content-Disposition: attachment`;
+  `Content-Disposition: attachment`. Имя скачиваемого файла берётся из названия материала в каталоге и сохраняет расширение файла;
 - `/materials/<id>/preview/` — предпросмотр: `inline` для PDF, TXT, JPG и
   PNG; для остальных форматов, включая DOC, DOCX, PPT и PPTX, выдаётся
   скачивание.
