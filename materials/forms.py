@@ -11,7 +11,7 @@ from catalog.models import (
     MaterialType,
 )
 
-from .models import Material
+from .models import Material, Report
 from .validation import FileValidationError, validate_uploaded_file
 
 SEMESTER_CHOICES = [("", "Выберите семестр")] + [
@@ -131,3 +131,24 @@ class MaterialUploadForm(forms.Form):
             rights_confirmed=self.cleaned_data["rights_confirmed"],
             uploaded_by=uploaded_by,
         )
+
+
+REPORT_REASON_PLACEHOLDER = ("", "Выберите причину")
+
+
+class ReportForm(forms.Form):
+    """Collect a complaint about a published material (US-08)."""
+
+    reason = forms.ChoiceField(
+        label="Причина",
+        choices=[REPORT_REASON_PLACEHOLDER, *Report.Reason.choices],
+        error_messages={
+            "required": "Выберите причину жалобы.",
+            "invalid_choice": "Выберите причину из списка.",
+        },
+    )
+    comment = forms.CharField(
+        label="Комментарий",
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
