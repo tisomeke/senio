@@ -142,15 +142,13 @@ class ReportForm(forms.Form):
     reason = forms.ChoiceField(
         label="Причина",
         choices=[REPORT_REASON_PLACEHOLDER, *Report.Reason.choices],
+        error_messages={
+            "required": "Выберите причину жалобы.",
+            "invalid_choice": "Выберите причину из списка.",
+        },
     )
     comment = forms.CharField(
         label="Комментарий",
         required=False,
         widget=forms.Textarea(attrs={"rows": 3}),
     )
-
-    def clean_reason(self):
-        reason = self.cleaned_data["reason"]
-        if not reason:
-            raise forms.ValidationError("Выберите причину жалобы.")
-        return reason
