@@ -1012,10 +1012,10 @@ class TextExtractionTests(CatalogFixtureMixin, TestCase):
 
         self.assertEqual(extract_text(material), "Текст")
 
-    def test_other_formats_report_unavailable(self):
+    def test_legacy_format_reports_unavailable(self):
         material = self.create_material(
-            filename="lecture.pdf",
-            content=b"%PDF-1.4 test",
+            filename="lecture.doc",
+            content=b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 legacy",
         )
 
         self.assertEqual(
