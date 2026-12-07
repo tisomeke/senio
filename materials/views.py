@@ -5,15 +5,15 @@ from django.contrib.auth.decorators import login_required
 from django.http import FileResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_POST
 from storages.backends.s3 import S3Storage
 
 from catalog.views import navigation
 
 from .extraction import extract_text, is_text_format
 from .files import content_disposition, download_filename, preview_content_type
-from .forms import MaterialUploadForm
-from .models import Material
+from .forms import MaterialUploadForm, ReportForm
+from .models import Material, Report
 
 SIGNED_URL_EXPIRE_SECONDS = 300
 
@@ -54,16 +54,14 @@ def _redirect(url):
     return response
 
 
-@require_GET
-def material_detail(request, pk):
-    material = _get_published_material(pk)
+def _material_detail_context(request, material, report_form=None):
     entry = material.curriculum_entry
     selection = {
         "university": entry.program.institute.university_id,
         "institute": entry.program.institute_id,
         "program": entry.program_id,
     }
-    return render(request, "materials/detail.html", {
+    return {
         **navigation(request, selection=selection),
         "selector_action": reverse("catalog:index"),
         "discipline_url": reverse("catalog:index", query={
@@ -74,7 +72,41 @@ def material_detail(request, pk):
         "can_preview": bool(preview_content_type(material)),
         "text_preview": extract_text(material) if is_text_format(material) else None,
         "filename": download_filename(material),
-    })
+        "report_form": report_form or ReportForm(),
+    }
+
+
+@require_GET
+def material_detail(request, pk):
+    material = _get_published_material(pk)
+    return render(
+        request,
+        "materials/detail.html",
+        _material_detail_context(request, material),
+    )
+
+
+@login_required
+@require_POST
+def report_material(request, pk):
+    """Save a complaint about a published material for a moderator."""
+    material = _get_published_material(pk)
+    form = ReportForm(request.POST)
+    if form.is_valid():
+        Report.objects.create(
+            material=material,
+            user=request.user,
+            reason=form.cleaned_data["reason"],
+            comment=form.cleaned_data["comment"].strip(),
+        )
+        messages.success(request, "Жалоба отправлена на рассмотрение.")
+        return redirect("materials:material-detail", pk=material.pk)
+    return render(
+        request,
+        "materials/detail.html",
+        _material_detail_context(request, material, form),
+        status=400,
+    )
 
 
 @require_GET

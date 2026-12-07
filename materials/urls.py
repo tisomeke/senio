@@ -33,4 +33,9 @@ urlpatterns = [
         views.material_preview,
         name="material-preview",
     ),
+    path(
+        "materials/<int:pk>/report/",
+        views.report_material,
+        name="material-report",
+    ),
 ]
