@@ -23,6 +23,7 @@ from .models import Material
 
 QUESTION_COUNT = 5
 OPTION_COUNT = 4
+MIN_QUESTION_CHARS = 8
 DEFAULT_TIMEOUT_SECONDS = 30.0
 DEFAULT_CONTEXT_CHARS = 12_000
 
@@ -33,6 +34,10 @@ _NO_TEXT_RESULTS = (
 )
 
 ContextSource = namedtuple("ContextSource", "material_id title text")
+Question = namedtuple(
+    "Question",
+    "text options correct explanation material_id",
+)
 
 
 class ProviderError(Exception):
@@ -131,3 +136,73 @@ def build_context(discipline, *, limit=None):
             )
         )
     return sources
+
+
+def build_prompt(discipline, sources):
+    """Build the provider prompt from the collected sources."""
+    blocks = [
+        f"[Материал #{source.material_id}] {source.title}\n{source.text}"
+        for source in sources
+    ]
+    return (
+        f"Ты составляешь проверочные вопросы по дисциплине «{discipline.name}».\n"
+        f"Сгенерируй ровно {QUESTION_COUNT} вопросов, в каждом {OPTION_COUNT} "
+        "варианта ответа.\n"
+        "Верни строгий JSON без пояснений: "
+        '{"questions": [{"text": "...", "options": ["...", "...", "...", "..."], '
+        '"correct": 0, "explanation": "...", "material_id": 1}]}.\n'
+        "correct — индекс правильного варианта с нуля. material_id — id "
+        "материала-источника из списка ниже. Опирайся только на эти "
+        "материалы и не добавляй персональные данные.\n\n"
+        "Материалы:\n" + "\n\n".join(blocks)
+    )
+
+
+def parse_questions(raw, valid_ids):
+    """Validate a provider answer and return parsed questions.
+
+    Raises ProviderError when the payload is not a list of exactly
+    QUESTION_COUNT valid questions.
+    """
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise ProviderError("Провайдер вернул не JSON.") from exc
+    items = data.get("questions") if isinstance(data, dict) else data
+    if not isinstance(items, list) or len(items) != QUESTION_COUNT:
+        raise ProviderError("Провайдер вернул неверное число вопросов.")
+    return [_parse_question(item, valid_ids) for item in items]
+
+
+def _parse_question(item, valid_ids):
+    if not isinstance(item, dict):
+        raise ProviderError("Вопрос имеет неверный формат.")
+    text = str(item.get("text", "")).strip()
+    options = item.get("options")
+    correct = item.get("correct")
+    explanation = str(item.get("explanation", "")).strip()
+    material_id = item.get("material_id")
+    if len(text) < MIN_QUESTION_CHARS:
+        raise ProviderError("Вопрос слишком короткий.")
+    if not isinstance(options, list) or len(options) != OPTION_COUNT:
+        raise ProviderError("Нужно четыре варианта ответа.")
+    options = [str(option).strip() for option in options]
+    if any(not option for option in options):
+        raise ProviderError("Пустой вариант ответа.")
+    if len(set(options)) != OPTION_COUNT:
+        raise ProviderError("Варианты ответа повторяются.")
+    if isinstance(correct, bool) or not isinstance(correct, int):
+        raise ProviderError("Неверный индекс правильного ответа.")
+    if not 0 <= correct < OPTION_COUNT:
+        raise ProviderError("Неверный индекс правильного ответа.")
+    if not explanation:
+        raise ProviderError("Нет объяснения ответа.")
+    if material_id not in valid_ids:
+        raise ProviderError("Вопрос не связан с исходным материалом.")
+    return Question(
+        text=text,
+        options=options,
+        correct=correct,
+        explanation=explanation,
+        material_id=material_id,
+    )
