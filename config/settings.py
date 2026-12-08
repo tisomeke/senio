@@ -192,6 +192,14 @@ if os.environ.get("AWS_STORAGE_BUCKET_NAME"):
     )
     AWS_S3_FILE_OVERWRITE = False
 
+# AI question generation (US-10). The provider is OpenAI-compatible and
+# is configured only through environment variables; keys stay out of git.
+AI_API_BASE_URL = os.environ.get("AI_API_BASE_URL", "")
+AI_API_KEY = os.environ.get("AI_API_KEY", "")
+AI_MODEL = os.environ.get("AI_MODEL", "")
+AI_TIMEOUT_SECONDS = float(os.environ.get("AI_TIMEOUT_SECONDS", "30"))
+AI_CONTEXT_CHARS = int(os.environ.get("AI_CONTEXT_CHARS", "12000"))
+
 # Authentication redirects
 LOGIN_URL = "accounts:login"
 LOGIN_REDIRECT_URL = "home"
