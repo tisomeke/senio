@@ -1,19 +1,37 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Добавление материала — Senio{% endblock %}
 
 {% block content %}
-<h1>Добавление материала</h1>
-<form method="post" enctype="multipart/form-data">
-    {% csrf_token %}
-    {{ form.non_field_errors }}
-    {% for field in form %}
-    <p>
-        {{ field.label_tag }}
-        {{ field }}
-        {{ field.errors }}
-    </p>
-    {% endfor %}
-    <button type="submit">Отправить на модерацию</button>
-</form>
+<section class="auth-page upload-page" aria-labelledby="upload-heading">
+    <p class="hero-label">Пополнение каталога</p>
+    <h1 id="upload-heading">Отправить материал</h1>
+    <p class="auth-description">Укажи, к какой дисциплине относится материал, и прикрепи файл. После отправки материал появится в разделе «Мои материалы» со статусом модерации.</p>
+
+    <form class="auth-panel upload-panel" method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        {{ form.non_field_errors }}
+        {% include "materials/upload_field.html" with field=form.program only %}
+        {% include "materials/upload_field.html" with field=form.discipline only %}
+        <div class="upload-pair">
+            {% include "materials/upload_field.html" with field=form.semester only %}
+            {% include "materials/upload_field.html" with field=form.material_type only %}
+        </div>
+        {% include "materials/upload_field.html" with field=form.title only %}
+        {% include "materials/upload_field.html" with field=form.academic_year only %}
+        {% include "materials/upload_field.html" with field=form.description only %}
+        {% include "materials/upload_field.html" with field=form.file only %}
+        <div class="upload-rights">
+            <label for="{{ form.rights_confirmed.id_for_label }}">
+                {{ form.rights_confirmed }}
+                <span>{{ form.rights_confirmed.label }}</span>
+            </label>
+            {{ form.rights_confirmed.errors }}
+        </div>
+        <button class="btn btn-primary" type="submit">Отправить на модерацию</button>
+    </form>
+</section>
+{{ upload_curriculum|json_script:"upload-curriculum" }}
+<script defer src="{% static 'js/material-upload.js' %}"></script>
 {% endblock %}

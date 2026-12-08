@@ -842,7 +842,7 @@ class MaterialReportTests(CatalogFixtureMixin, TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertFalse(Report.objects.exists())
 
-    def test_form_is_shown_to_authenticated_user(self):
+    def test_detail_hides_report_form_from_authenticated_user(self):
         self.client.force_login(self.user)
 
         response = self.client.get(
@@ -852,9 +852,10 @@ class MaterialReportTests(CatalogFixtureMixin, TestCase):
             )
         )
 
-        self.assertContains(response, "Сообщить о проблеме")
+        self.assertNotContains(response, "Сообщить о проблеме")
+        self.assertNotContains(response, 'name="reason"')
 
-    def test_guest_sees_login_prompt(self):
+    def test_detail_hides_report_login_prompt_from_guest(self):
         response = self.client.get(
             reverse(
                 "materials:material-detail",
@@ -862,7 +863,7 @@ class MaterialReportTests(CatalogFixtureMixin, TestCase):
             )
         )
 
-        self.assertContains(response, "Войдите")
+        self.assertNotContains(response, "чтобы сообщить о проблеме с материалом")
         self.assertNotContains(response, 'name="reason"')
 
 
@@ -1505,6 +1506,7 @@ class MaterialUploadFormTests(SimpleTestCase):
                 "material_type",
                 "program",
                 "semester",
+                "academic_year",
                 "discipline",
                 "file",
                 "rights_confirmed",
@@ -1520,6 +1522,7 @@ class MaterialUploadFormTests(SimpleTestCase):
             "material_type",
             "program",
             "semester",
+            "academic_year",
             "discipline",
             "file",
             "rights_confirmed",
@@ -1559,6 +1562,7 @@ class MaterialUploadFormLinkageTests(CatalogFixtureMixin, TestCase):
             "material_type": self.material_type.pk,
             "program": program.pk,
             "semester": str(semester),
+            "academic_year": "2025/26",
             "discipline": discipline.pk,
             "rights_confirmed": "on",
         }
@@ -1584,6 +1588,7 @@ class MaterialUploadFormLinkageTests(CatalogFixtureMixin, TestCase):
             "material_type": self.material_type.pk,
             "program": self.program.pk,
             "semester": str(self.entry.semester),
+            "academic_year": "2025/26",
             "discipline": self.discipline.pk,
         }
         form = MaterialUploadForm(
@@ -1613,7 +1618,6 @@ class MaterialUploadFormLinkageTests(CatalogFixtureMixin, TestCase):
         form = MaterialUploadForm(
             {
                 "program": self.program.pk,
-                "semester": str(self.entry.semester),
             }
         )
         choices = form.fields["discipline"].queryset
@@ -1635,6 +1639,7 @@ class MaterialUploadFormFileValidationTests(CatalogFixtureMixin, TestCase):
             "material_type": self.material_type.pk,
             "program": self.program.pk,
             "semester": str(self.entry.semester),
+            "academic_year": "2025/26",
             "discipline": self.discipline.pk,
             "rights_confirmed": "on",
         }
@@ -1694,6 +1699,7 @@ class MaterialUploadFormSaveTests(CatalogFixtureMixin, TestCase):
             "material_type": self.material_type.pk,
             "program": self.program.pk,
             "semester": str(self.entry.semester),
+            "academic_year": "2025/26",
             "discipline": self.discipline.pk,
             "rights_confirmed": "on",
         }
@@ -1714,6 +1720,7 @@ class MaterialUploadFormSaveTests(CatalogFixtureMixin, TestCase):
         self.assertEqual(material.status, Material.Status.PENDING)
         self.assertEqual(material.title, "Databases lecture")
         self.assertEqual(material.description, "Normalization")
+        self.assertEqual(material.academic_year, "2025/26")
         self.assertEqual(material.material_type, self.material_type)
         self.assertEqual(material.curriculum_entry, self.entry)
         self.assertEqual(material.uploaded_by, self.user)
@@ -1748,9 +1755,17 @@ class MaterialUploadViewPostTests(CatalogFixtureMixin, TestCase):
             "material_type": self.material_type.pk,
             "program": self.program.pk,
             "semester": str(self.entry.semester),
+            "academic_year": "2025/26",
             "discipline": self.discipline.pk,
             "rights_confirmed": "on",
         }
+
+    def test_upload_choices_use_russian_catalog_labels(self):
+        response = self.client.get(reverse("materials:material-upload"))
+
+        self.assertContains(response, f"{self.program.code} Прикладная информатика</option>")
+        self.assertContains(response, "Базы данных</option>")
+        self.assertContains(response, "Лекция</option>")
 
     def post_upload(self, upload, follow=False):
         return self.client.post(
@@ -1781,13 +1796,51 @@ class MaterialUploadViewPostTests(CatalogFixtureMixin, TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFalse(Material.objects.exists())
 
+    def test_academic_year_is_required_and_must_be_consecutive(self):
+        for year, message in (
+            ("", "Укажите учебный год."),
+            ("2025-26", "Введите учебный год в формате 2025/26."),
+            ("2025/27", "Второй год должен следовать за первым"),
+        ):
+            with self.subTest(year=year):
+                response = self.client.post(
+                    reverse("materials:material-upload"),
+                    {
+                        **self.upload_data(),
+                        "academic_year": year,
+                        "file": SimpleUploadedFile("lecture.pdf", b"%PDF-1.4 test"),
+                    },
+                )
+                self.assertContains(response, message)
+                self.assertFalse(Material.objects.exists())
+
     def test_valid_submission_shows_success_message(self):
         response = self.post_upload(
             SimpleUploadedFile("lecture.pdf", b"%PDF-1.4 test"),
             follow=True,
         )
 
+        self.assertRedirects(
+            response,
+            reverse("accounts:profile", query={
+                "university": self.program.institute.university_id,
+                "institute": self.program.institute_id,
+                "program": self.program.pk,
+            }),
+        )
         self.assertContains(response, "Материал отправлен на модерацию.")
+        self.assertContains(response, "Профиль студента")
+        self.assertContains(response, "Databases lecture")
+        self.assertContains(response, "2025/26")
+        self.assertContains(response, "Базы данных")
+        self.assertContains(response, "На модерации")
+        self.assertNotContains(response, 'href="/materials/my/"')
+        self.assertEqual(self.client.get("/materials/my/").status_code, 404)
+        self.assertNotContains(response, 'enctype="multipart/form-data"')
+
+        other_user = get_user_model().objects.create_user(username="other-student")
+        self.client.force_login(other_user)
+        self.assertNotContains(self.client.get(reverse("accounts:profile")), "Databases lecture")
 
     def test_missing_rights_confirmation_shows_field_error(self):
         data = self.upload_data()
@@ -1823,6 +1876,9 @@ class MaterialUploadViewTests(TestCase):
         response = self.client.get(reverse("materials:material-upload"))
 
         self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'enctype="multipart/form-data"')
+        self.assertContains(response, 'id="id_file_helptext"')
+        self.assertContains(response, "20 МиБ")
         self.assertContains(response, "Отправить на модерацию")
 
 

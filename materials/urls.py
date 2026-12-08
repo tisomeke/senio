@@ -14,11 +14,6 @@ urlpatterns = [
         name="material-upload",
     ),
     path(
-        "materials/my/",
-        views.my_materials,
-        name="my-materials",
-    ),
-    path(
         "materials/<int:pk>/",
         views.material_detail,
         name="material-detail",

@@ -8,6 +8,8 @@ from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 from storages.backends.s3 import S3Storage
 
+from catalog.models import CurriculumEntry
+from catalog.templatetags.catalog_labels import catalog_label
 from catalog.views import navigation
 
 from .extraction import extract_text, is_text_format
@@ -131,27 +133,18 @@ def material_upload(request):
         if form.is_valid():
             form.save(uploaded_by=request.user)
             messages.success(request, "Материал отправлен на модерацию.")
-            return redirect("materials:material-upload")
+            return redirect(context["profile_url"])
     else:
         form = MaterialUploadForm()
 
     context["form"] = form
+    context["upload_curriculum"] = [
+        (program_id, discipline_id, semester, catalog_label(name))
+        for program_id, discipline_id, semester, name in CurriculumEntry.objects
+        .order_by("discipline__name")
+        .values_list("program_id", "discipline_id", "semester", "discipline__name")
+    ]
     return render(request, "materials/upload.html", context)
-
-
-@login_required
-def my_materials(request):
-    materials = Material.objects.filter(
-        uploaded_by=request.user,
-    ).select_related(
-        "material_type",
-        "curriculum_entry__discipline",
-    )
-    return render(
-        request,
-        "materials/my_materials.html",
-        {"materials": materials},
-    )
 
 
 @require_GET

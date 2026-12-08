@@ -14,7 +14,12 @@ from .forms import EmailLoginForm, SignUpForm
 
 
 def profile(request):
-    return render(request, "registration/profile.html", navigation(request))
+    context = navigation(request)
+    if request.user.is_authenticated:
+        context["submissions"] = request.user.uploaded_materials.select_related(
+            "curriculum_entry__discipline",
+        )
+    return render(request, "registration/profile.html", context)
 
 
 class AuthNavigationMixin:
