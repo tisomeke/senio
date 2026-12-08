@@ -2,9 +2,9 @@ import hashlib
 import io
 import json
 import zipfile
-from urllib import error
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from urllib import error
 from urllib.parse import unquote
 
 from django.contrib.auth import get_user_model
@@ -38,15 +38,6 @@ from .extraction import (
 )
 from .files import download_filename, preview_content_type
 from .forms import MaterialUploadForm, ReportForm
-from .models import Material, Report
-from .validation import (
-    MAX_FILE_SIZE,
-    FileValidationError,
-    file_sha256,
-    validate_file_format,
-    validate_file_size,
-    validate_uploaded_file,
-)
 from .generation import (
     FALLBACK_NOTICE,
     GenerationError,
@@ -56,6 +47,15 @@ from .generation import (
     build_fallback_questions,
     generate_questions,
     parse_questions,
+)
+from .models import Material, Report
+from .validation import (
+    MAX_FILE_SIZE,
+    FileValidationError,
+    file_sha256,
+    validate_file_format,
+    validate_file_size,
+    validate_uploaded_file,
 )
 
 TEST_STORAGES = {
