@@ -1,8 +1,10 @@
 import hashlib
 import io
+import json
 import zipfile
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from urllib import error
 from urllib.parse import unquote
 
 from django.contrib.auth import get_user_model
@@ -36,6 +38,16 @@ from .extraction import (
 )
 from .files import download_filename, preview_content_type
 from .forms import MaterialUploadForm, ReportForm
+from .generation import (
+    FALLBACK_NOTICE,
+    GenerationError,
+    OpenAICompatibleProvider,
+    ProviderError,
+    build_context,
+    build_fallback_questions,
+    generate_questions,
+    parse_questions,
+)
 from .models import Material, Report
 from .validation import (
     MAX_FILE_SIZE,
@@ -1812,3 +1824,355 @@ class MaterialUploadViewTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Отправить на модерацию")
+
+
+GENERATION_TEXT_ONE = (
+    "Нормализация базы данных уменьшает избыточность информации. "
+    "Первая нормальная форма требует атомарных значений атрибутов. "
+    "Вторая нормальная форма устраняет частичные зависимости ключей. "
+    "Третья нормальная форма удаляет транзитивные зависимости атрибутов. "
+    "Индексы ускоряют поиск строк в больших таблицах базы данных. "
+    "Транзакции обеспечивают целостность данных при параллельном доступе."
+)
+
+GENERATION_TEXT_TWO = (
+    "Информационная безопасность защищает данные от посторонних. "
+    "Шифрование преобразует открытый текст в недоступную последовательность. "
+    "Криптографический ключ управляет процессами шифрования и дешифрования. "
+    "Аутентификация подтверждает подлинность пользователя системы. "
+    "Хеширование вычисляет уникальный отпечаток входных данных."
+)
+
+
+class StubProvider:
+    """Provider double that returns a preset answer or raises an error."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.prompts = []
+
+    def complete(self, prompt):
+        self.prompts.append(prompt)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+class FakeHTTPResponse:
+    """Context manager double for urllib responses."""
+
+    def __init__(self, body):
+        self.body = body
+
+    def read(self):
+        return self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return False
+
+
+def provider_payload(material_ids):
+    """Build a valid provider JSON answer for the given material ids."""
+    return json.dumps(
+        {
+            "questions": [
+                {
+                    "text": f"Проверочный вопрос номер {index}?",
+                    "options": [
+                        "Вариант А",
+                        "Вариант Б",
+                        "Вариант В",
+                        "Вариант Г",
+                    ],
+                    "correct": index % 4,
+                    "explanation": "Краткое объяснение ответа.",
+                    "material_id": material_ids[index % len(material_ids)],
+                }
+                for index in range(5)
+            ]
+        },
+        ensure_ascii=False,
+    )
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class QuestionGenerationTests(CatalogFixtureMixin, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.create_catalog()
+        cls.user = get_user_model().objects.create_user(
+            username="student",
+            password="student-password",
+        )
+        cls.material = cls.create_published(
+            "Databases lecture",
+            GENERATION_TEXT_ONE,
+        )
+        cls.second_material = cls.create_published(
+            "Security lecture",
+            GENERATION_TEXT_TWO,
+        )
+
+    @classmethod
+    def create_published(cls, title, text):
+        material = Material.objects.create(
+            title=title,
+            material_type=cls.material_type,
+            curriculum_entry=cls.entry,
+            file=SimpleUploadedFile(
+                f"{title}.txt",
+                text.encode("utf-8"),
+                content_type="text/plain",
+            ),
+            uploaded_by=cls.user,
+            rights_confirmed=True,
+        )
+        material.publish()
+        return material
+
+    def material_ids(self):
+        return [self.material.pk, self.second_material.pk]
+
+    def test_build_context_includes_published_material_text(self):
+        sources = build_context(self.discipline)
+
+        self.assertEqual(
+            {source.material_id for source in sources},
+            {self.material.pk, self.second_material.pk},
+        )
+        self.assertTrue(all(source.text.strip() for source in sources))
+
+    def test_build_context_skips_pending_material(self):
+        pending = Material.objects.create(
+            title="Pending lecture",
+            material_type=self.material_type,
+            curriculum_entry=self.entry,
+            file=SimpleUploadedFile(
+                "pending.txt",
+                GENERATION_TEXT_TWO.encode("utf-8"),
+                content_type="text/plain",
+            ),
+            uploaded_by=self.user,
+            rights_confirmed=True,
+        )
+
+        sources = build_context(self.discipline)
+
+        self.assertNotIn(
+            pending.pk,
+            {source.material_id for source in sources},
+        )
+
+    def test_build_context_skips_other_discipline(self):
+        other_discipline = Discipline.objects.create(
+            name="Physics",
+            slug="physics",
+        )
+        other_entry = CurriculumEntry.objects.create(
+            program=self.program,
+            discipline=other_discipline,
+            semester=4,
+        )
+        foreign = Material.objects.create(
+            title="Physics lecture",
+            material_type=self.material_type,
+            curriculum_entry=other_entry,
+            file=SimpleUploadedFile(
+                "physics.txt",
+                GENERATION_TEXT_ONE.encode("utf-8"),
+                content_type="text/plain",
+            ),
+            uploaded_by=self.user,
+            rights_confirmed=True,
+        )
+        foreign.publish()
+
+        sources = build_context(self.discipline)
+
+        self.assertNotIn(
+            foreign.pk,
+            {source.material_id for source in sources},
+        )
+
+    def test_build_context_skips_material_without_text(self):
+        broken = Material.objects.create(
+            title="Broken pdf",
+            material_type=self.material_type,
+            curriculum_entry=self.entry,
+            file=SimpleUploadedFile(
+                "broken.pdf",
+                b"%PDF-1.4 broken",
+                content_type="application/pdf",
+            ),
+            uploaded_by=self.user,
+            rights_confirmed=True,
+        )
+        broken.publish()
+
+        sources = build_context(self.discipline)
+
+        self.assertNotIn(
+            broken.pk,
+            {source.material_id for source in sources},
+        )
+
+    def test_build_context_respects_limit(self):
+        sources = build_context(self.discipline, limit=40)
+
+        self.assertLessEqual(
+            sum(len(source.text) for source in sources),
+            40,
+        )
+
+    def test_generate_questions_uses_provider(self):
+        provider = StubProvider(provider_payload(self.material_ids()))
+
+        result = generate_questions(self.discipline, provider=provider)
+
+        self.assertEqual(result.source, "provider")
+        self.assertFalse(result.is_fallback)
+        self.assertEqual(len(result.questions), 5)
+        self.assertEqual(
+            {question.material_id for question in result.questions},
+            {self.material.pk, self.second_material.pk},
+        )
+        self.assertEqual(len(provider.prompts), 1)
+
+    def test_generate_questions_falls_back_on_provider_error(self):
+        provider = StubProvider(ProviderError("таймаут"))
+
+        result = generate_questions(self.discipline, provider=provider)
+
+        self.assertTrue(result.is_fallback)
+        self.assertEqual(result.source, "fallback")
+        self.assertEqual(result.notice, FALLBACK_NOTICE)
+        self.assertEqual(len(result.questions), 5)
+
+    def test_generate_questions_falls_back_on_invalid_payload(self):
+        provider = StubProvider(json.dumps({"questions": [{"text": "мало"}]}))
+
+        result = generate_questions(self.discipline, provider=provider)
+
+        self.assertTrue(result.is_fallback)
+        self.assertEqual(len(result.questions), 5)
+
+    def test_generate_questions_without_context_raises(self):
+        empty_discipline = Discipline.objects.create(
+            name="Empty",
+            slug="empty",
+        )
+
+        with self.assertRaises(GenerationError):
+            generate_questions(
+                empty_discipline,
+                provider=StubProvider("{}"),
+            )
+
+    def test_generate_questions_when_fallback_impossible_raises(self):
+        sparse_discipline = Discipline.objects.create(
+            name="Sparse",
+            slug="sparse",
+        )
+        sparse_entry = CurriculumEntry.objects.create(
+            program=self.program,
+            discipline=sparse_discipline,
+            semester=5,
+        )
+        short = Material.objects.create(
+            title="Short note",
+            material_type=self.material_type,
+            curriculum_entry=sparse_entry,
+            file=SimpleUploadedFile(
+                "short.txt",
+                "Коротко.".encode("utf-8"),
+                content_type="text/plain",
+            ),
+            uploaded_by=self.user,
+            rights_confirmed=True,
+        )
+        short.publish()
+
+        with self.assertRaises(GenerationError):
+            generate_questions(
+                sparse_discipline,
+                provider=StubProvider(ProviderError("таймаут")),
+            )
+
+    def test_fallback_questions_are_well_formed(self):
+        sources = build_context(self.discipline)
+
+        questions = build_fallback_questions(sources)
+
+        self.assertEqual(len(questions), 5)
+        for question in questions:
+            self.assertEqual(len(question.options), 4)
+            self.assertEqual(len(set(question.options)), 4)
+            self.assertTrue(0 <= question.correct < 4)
+            self.assertIn(
+                question.material_id,
+                {self.material.pk, self.second_material.pk},
+            )
+            self.assertIn("____", question.text)
+
+    def test_parse_questions_rejects_invalid_payloads(self):
+        valid_ids = set(self.material_ids())
+        invalid_payloads = [
+            "не json",
+            json.dumps({"questions": []}),
+            json.dumps({"questions": [{}] * 5}),
+        ]
+
+        for payload in invalid_payloads:
+            with self.subTest(payload=payload):
+                with self.assertRaises(ProviderError):
+                    parse_questions(payload, valid_ids)
+
+    def test_provider_complete_returns_message(self):
+        body = json.dumps(
+            {"choices": [{"message": {"content": "ответ"}}]}
+        ).encode("utf-8")
+        provider = OpenAICompatibleProvider(
+            base_url="https://example.test/v1",
+            api_key="secret",
+            model="test-model",
+            timeout=5,
+        )
+
+        with patch(
+            "materials.generation.request.urlopen",
+            return_value=FakeHTTPResponse(body),
+        ) as urlopen:
+            content = provider.complete("привет")
+
+        self.assertEqual(content, "ответ")
+        _, kwargs = urlopen.call_args
+        self.assertEqual(kwargs["timeout"], 5)
+
+    def test_provider_complete_wraps_transport_error(self):
+        provider = OpenAICompatibleProvider(
+            base_url="https://example.test/v1",
+            api_key="secret",
+            model="test-model",
+            timeout=5,
+        )
+
+        with patch(
+            "materials.generation.request.urlopen",
+            side_effect=error.URLError("down"),
+        ):
+            with self.assertRaises(ProviderError):
+                provider.complete("привет")
+
+    def test_provider_not_configured_raises(self):
+        provider = OpenAICompatibleProvider(
+            base_url="",
+            api_key="",
+            model="",
+            timeout=5,
+        )
+
+        with self.assertRaises(ProviderError):
+            provider.complete("привет")
