@@ -8,13 +8,31 @@ assistant, summaries and the interactive exam UI are out of scope
 """
 
 import json
+from collections import namedtuple
 from urllib import error, request
 
 from django.conf import settings
 
+from .extraction import (
+    EMPTY_TEXT_MESSAGE,
+    READ_ERROR_MESSAGE,
+    UNSUPPORTED_FORMAT_MESSAGE,
+    extract_text,
+)
+from .models import Material
+
 QUESTION_COUNT = 5
 OPTION_COUNT = 4
 DEFAULT_TIMEOUT_SECONDS = 30.0
+DEFAULT_CONTEXT_CHARS = 12_000
+
+_NO_TEXT_RESULTS = (
+    EMPTY_TEXT_MESSAGE,
+    READ_ERROR_MESSAGE,
+    UNSUPPORTED_FORMAT_MESSAGE,
+)
+
+ContextSource = namedtuple("ContextSource", "material_id title text")
 
 
 class ProviderError(Exception):
@@ -74,3 +92,42 @@ class OpenAICompatibleProvider:
             return data["choices"][0]["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise ProviderError("Некорректный ответ провайдера.") from exc
+
+
+def build_context(discipline, *, limit=None):
+    """Collect text from published materials of a discipline.
+
+    Only published materials of the given discipline are used. Materials
+    without extractable text (unsupported formats, read errors, empty
+    files) are skipped. The combined text is capped at ``limit``
+    characters, ``AI_CONTEXT_CHARS`` by default.
+    """
+    if limit is None:
+        limit = getattr(settings, "AI_CONTEXT_CHARS", DEFAULT_CONTEXT_CHARS)
+    materials = (
+        Material.objects.filter(
+            status=Material.Status.PUBLISHED,
+            curriculum_entry__discipline=discipline,
+        )
+        .select_related("curriculum_entry")
+        .order_by("-published_at", "-created_at")
+    )
+    sources = []
+    used = 0
+    for material in materials:
+        remaining = limit - used
+        if remaining <= 0:
+            break
+        text = extract_text(material)
+        if text in _NO_TEXT_RESULTS:
+            continue
+        chunk = text[:remaining]
+        used += len(chunk)
+        sources.append(
+            ContextSource(
+                material_id=material.pk,
+                title=material.title,
+                text=chunk,
+            )
+        )
+    return sources
