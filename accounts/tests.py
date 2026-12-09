@@ -222,6 +222,8 @@ class NavigationTests(TestCase):
         response = self.client.get(reverse("accounts:profile"))
 
         self.assertContains(response, "Профиль студента")
+        self.assertContains(response, "Вернуться к каталогу")
+        self.assertContains(response, f'href="{reverse("catalog:index")}"')
         self.assertContains(response, "Мои материалы")
         self.assertContains(response, "У тебя пока нет отправленных материалов.")
         self.assertContains(response, "student")
