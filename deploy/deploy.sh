@@ -17,7 +17,8 @@ fi
 if grep -q 'replace_with_' "$config_file" ||
 	! grep -qx 'DEBUG=False' "$config_file" ||
 	! grep -qx 'SECURE_COOKIES=True' "$config_file" ||
-	! grep -qx 'AWS_S3_PUBLIC_ENDPOINT_URL=https://s3.senio.dynv6.net' "$config_file"
+	! grep -qx 'AWS_S3_PUBLIC_ENDPOINT_URL=https://s3.senio.dynv6.net:14443' "$config_file" ||
+	! grep -qx 'CSRF_TRUSTED_ORIGINS=https://senio.dynv6.net:14443' "$config_file"
 then
 	echo "Set unique production secrets and production settings in $config_file." >&2
 	exit 1
@@ -57,4 +58,4 @@ compose=(
 "${compose[@]}" run --rm web python manage.py migrate
 "${compose[@]}" up -d --build
 
-printf 'Deployment finished: https://senio.dynv6.net\n'
+printf 'Deployment finished: https://senio.dynv6.net:14443\n'

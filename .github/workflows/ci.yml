@@ -58,8 +58,11 @@ jobs:
       - name: Production Docker compose config
         run: docker compose --env-file deploy/.env.production.example -f compose.production.yaml config --quiet
 
+      - name: Build custom Caddy image
+        run: docker compose --env-file deploy/.env.production.example -f compose.production.yaml build caddy
+
       - name: Validate Caddy config
-        run: docker run --rm -i caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 caddy validate --config /dev/stdin --adapter caddyfile < deploy/Caddyfile
+        run: docker run --rm -i -e DYNV6_API_TOKEN=validation-placeholder senio-caddy:local caddy validate --config /dev/stdin --adapter caddyfile < deploy/Caddyfile
 
       - name: Docker compose build
         run: docker compose build web

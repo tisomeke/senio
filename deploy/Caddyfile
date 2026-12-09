@@ -1,4 +1,20 @@
+{
+	auto_https disable_redirects
+}
+
+http://senio.dynv6.net {
+	redir https://senio.dynv6.net:14443{uri} permanent
+}
+
+http://s3.senio.dynv6.net {
+	redir https://s3.senio.dynv6.net:14443{uri} permanent
+}
+
 senio.dynv6.net {
+	tls {
+		dns dynv6 {env.DYNV6_API_TOKEN}
+	}
+
 	encode zstd gzip
 
 	handle_path /static/* {
@@ -12,5 +28,9 @@ senio.dynv6.net {
 }
 
 s3.senio.dynv6.net {
+	tls {
+		dns dynv6 {env.DYNV6_API_TOKEN}
+	}
+
 	reverse_proxy minio:9000
 }
