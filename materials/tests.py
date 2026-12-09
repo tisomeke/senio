@@ -731,7 +731,8 @@ class ReportFormTests(SimpleTestCase):
 
         self.assertEqual(
             values,
-            ["", *[value for value, _ in Report.Reason.choices]],
+            ["", Report.Reason.INCORRECT_CONTENT, Report.Reason.WRONG_DISCIPLINE,
+             Report.Reason.RIGHTS_VIOLATION, Report.Reason.OTHER],
         )
 
     def test_valid_report_is_accepted(self):
@@ -804,6 +805,26 @@ class MaterialReportTests(CatalogFixtureMixin, TestCase):
         self.assertEqual(report.reason, Report.Reason.INCORRECT_CONTENT)
         self.assertEqual(report.comment, "Опечатка")
         self.assertEqual(report.status, Report.Status.OPEN)
+        confirmation = reverse("materials:material-report-sent", args=[self.published.pk, report.pk])
+        self.assertRedirects(response, confirmation)
+        sent = self.client.get(confirmation)
+        self.assertContains(sent, "Спасибо за сообщение")
+        self.assertContains(sent, "Вернуться в каталог")
+        self.assertNotContains(sent, 'href="/admin/')
+        self.assertEqual(Report.objects.count(), 1)
+
+        other = get_user_model().objects.create_user(username="other-reporter")
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(confirmation).status_code, 404)
+
+    def test_authenticated_user_opens_report_form(self):
+        self.client.force_login(self.user)
+        response = self.client.get(self.report_url(self.published))
+
+        self.assertContains(response, "Пожаловаться на материал")
+        self.assertContains(response, "Ошибка или повреждение файла")
+        self.assertContains(response, 'name="comment"')
+        self.assertFalse(Report.objects.exists())
 
     def test_report_without_reason_is_not_saved(self):
         self.client.force_login(self.user)
@@ -854,6 +875,7 @@ class MaterialReportTests(CatalogFixtureMixin, TestCase):
 
         self.assertNotContains(response, "Сообщить о проблеме")
         self.assertNotContains(response, 'name="reason"')
+        self.assertContains(response, f'href="{self.report_url(self.published)}">Пожаловаться')
 
     def test_detail_hides_report_login_prompt_from_guest(self):
         response = self.client.get(

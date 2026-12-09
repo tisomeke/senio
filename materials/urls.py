@@ -33,4 +33,9 @@ urlpatterns = [
         views.report_material,
         name="material-report",
     ),
+    path(
+        "materials/<int:pk>/report/<int:report_pk>/sent/",
+        views.report_sent,
+        name="material-report-sent",
+    ),
 ]

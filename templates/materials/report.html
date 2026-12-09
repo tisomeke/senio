@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}Пожаловаться на материал · Senio{% endblock %}
+{% block content %}
+<section class="auth-page report-page" aria-labelledby="report-heading">
+    <p class="hero-label">Обратная связь</p>
+    <h1 id="report-heading">Пожаловаться на материал</h1>
+    <p class="auth-description">Сообщи, что не так с материалом «{{ material.title }}».</p>
+    <p class="auth-note">Жалоба будет передана на рассмотрение.</p>
+    <form class="auth-panel report-panel" method="post">
+        {% csrf_token %}
+        {{ form.non_field_errors }}
+        {% for field in form %}
+        {% include "materials/upload_field.html" with field=field only %}
+        {% endfor %}
+        <div class="hero-actions">
+            <button type="submit" class="btn btn-primary">Отправить жалобу</button>
+            <a class="btn" href="{% url 'materials:material-detail' material.pk %}">Отмена</a>
+        </div>
+    </form>
+</section>
+{% endblock %}

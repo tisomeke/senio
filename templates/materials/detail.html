@@ -31,6 +31,7 @@
             <div class="hero-actions">
                 <a class="btn btn-primary" href="{% url 'materials:material-download' material.pk %}">Скачать файл</a>
                 {% if can_preview %}<a class="btn" href="{% url 'materials:material-preview' material.pk %}" target="_blank" rel="noopener">Открыть в новой вкладке</a>{% endif %}
+                <a class="btn" href="{% url 'materials:material-report' material.pk %}">Пожаловаться</a>
             </div>
             {% if text_preview %}<pre class="material-text-preview">{{ text_preview }}</pre>
             {% elif can_preview %}<iframe class="material-preview" src="{% url 'materials:material-preview' material.pk %}" title="Предпросмотр файла {{ filename }}"></iframe>{% endif %}
@@ -49,7 +50,6 @@
             <div><dt>Добавил</dt><dd>{{ material.uploaded_by.get_username|default:"Не указан" }}</dd></div>
             <div><dt>Добавлено</dt><dd>{{ material.created_at|date:"d.m.Y" }}</dd></div>
         </dl>
-        {% if report_form.is_bound %}{{ report_form.errors }}{% endif %}
     </aside>
 </div>
 {% endwith %}

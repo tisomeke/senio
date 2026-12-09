@@ -171,7 +171,7 @@ class MaterialUploadForm(forms.Form):
         )
 
 
-REPORT_REASON_PLACEHOLDER = ("", "Выберите причину")
+REPORT_REASON_PLACEHOLDER = ("", "Выбери причину")
 
 
 class ReportForm(forms.Form):
@@ -179,14 +179,21 @@ class ReportForm(forms.Form):
 
     reason = forms.ChoiceField(
         label="Причина",
-        choices=[REPORT_REASON_PLACEHOLDER, *Report.Reason.choices],
+        choices=[
+            REPORT_REASON_PLACEHOLDER,
+            (Report.Reason.INCORRECT_CONTENT, "Ошибка или повреждение файла"),
+            (Report.Reason.WRONG_DISCIPLINE, "Материал не относится к дисциплине"),
+            (Report.Reason.RIGHTS_VIOLATION, "Нарушение авторских прав"),
+            (Report.Reason.OTHER, "Другое"),
+        ],
         error_messages={
             "required": "Выберите причину жалобы.",
             "invalid_choice": "Выберите причину из списка.",
         },
     )
     comment = forms.CharField(
-        label="Комментарий",
+        label="Пояснение",
+        help_text="Необязательно",
         required=False,
         widget=forms.Textarea(attrs={"rows": 3}),
     )

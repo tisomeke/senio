@@ -49,6 +49,10 @@ main:has(> .student-page) .page-messages { max-width: 800px; margin-inline: auto
 [data-theme="dark"] .auth-panel .errorlist { color: #ffaba2; }
 
 .upload-page { max-width: 660px; }
+.report-page { max-width: 800px; overflow-wrap: anywhere; }
+.report-panel { padding: clamp(16px, 4vw, 24px); }
+.report-panel textarea { resize: vertical; font-weight: 400; }
+.report-page .hero-actions, .detail-file .hero-actions { flex-wrap: wrap; }
 .upload-panel { padding: clamp(16px, 4vw, 24px); }
 .upload-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .upload-panel select { max-width: none; }
