@@ -15,6 +15,12 @@ SENIO — студенческий проект для организации, �
 Actions (`.github/workflows/ci.yml`). В `README.md` есть описание
 проекта и инструкция запуска для разработчиков.
 
+Для production добавлены отдельный `compose.production.yaml` с Gunicorn
+и Caddy, конфигурация Caddy, шаблон production-переменных и ручной
+запуск Compose по SSH alias `senio` (`deploy/`); код на сервере
+обновляется через Git. Это конфигурация развёртывания;
+наличие работающего production-сервера не подразумевается.
+
 В `compose.yaml` добавлены S3-совместимое хранилище Silo (образ
 `pgsty/silo`, форк MinIO) и одноразовый сервис `createbucket`, который
 создаёт bucket. Django подключается к хранилищу через `django-storages`,
@@ -58,10 +64,15 @@ AI-функции не реализованы.
     страницы «Мои материалы» и материала, извлечение текста, форма жалобы, тесты.
 -   `manage.py` — утилита управления Django.
 -   `requirements.txt` — зависимости Python (Django 6.1,
-    psycopg2-binary, `django-storages[s3]`, boto3, pypdf, ruff).
--   `Dockerfile`, `compose.yaml`, `.dockerignore` — запуск в Docker;
+    Gunicorn, psycopg2-binary, `django-storages[s3]`, boto3, pypdf,
+    ruff).
+-   `Dockerfile`, `compose.yaml`, `compose.production.yaml`,
+    `.dockerignore` — запуск в Docker;
     `compose.yaml` описывает сервисы `web`, `db`, `minio` (Silo) и
-    одноразовый `createbucket`.
+    одноразовый `createbucket`; production-файл также запускает Caddy.
+-   `deploy/` — production-конфигурация Caddy, шаблон переменных
+    окружения и скрипт ручного SSH-деплоя.
+-   `docs/deployment.md` — требования и инструкции production-деплоя.
 -   `.env.example` — шаблон переменных окружения (секреты в git не
     хранить).
 -   `.github/workflows/ci.yml` — CI (GitHub Actions).
@@ -101,6 +112,16 @@ AI-функции не реализованы.
     проверяет код с `target-version = "py314"` (`pyproject.toml`).
 -   Запуск в разработке: Docker (`Dockerfile`, `compose.yaml`),
     сервер разработки `manage.py runserver` на порту 8000.
+-   Production-развёртывание: отдельный `compose.production.yaml`,
+    Gunicorn для WSGI, Caddy для HTTPS и static-файлов; ручной запуск
+    `bash deploy/deploy.sh` на сервере запускает Compose после обновления
+    Git checkout.
+    Production-переменные хранятся отдельно в
+    `/server/senio/etc/.env`, не в репозитории.
+-   В production Silo не публикует порты хоста; S3 API доступен через
+    `https://s3.senio.dynv6.net`, а Django — через
+    `https://senio.dynv6.net`. Для выпуска сертификатов оба домена
+    должны указывать на сервер, а TCP-порты 80 и 443 — быть доступны.
 -   База данных: PostgreSQL 18 в контейнере (`compose.yaml`), данные
     хранятся в volume `postgres_data`, смонтированном в
     `/var/lib/postgresql`. Volume прежней версии PostgreSQL
@@ -192,6 +213,11 @@ AI-функции не реализованы.
     идемпотентная загрузка демо-данных каталога;
 -   `docker compose run --rm web ruff check .` — линтинг
     Python-кода (конфигурация в `pyproject.toml`);
+-   `docker compose --env-file deploy/.env.production.example -f
+    compose.production.yaml config --quiet` — проверка production
+    Compose-конфигурации;
+-   `bash deploy/deploy.sh` — ручной production-деплой при подготовленных
+    каталогах и секретах на сервере;
 -   `docker compose exec minio sh -c 'mcli alias set local
     http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" &&
     mcli ls local'` — проверка хранилища и созданного bucket; alias нужен,

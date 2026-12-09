@@ -17,7 +17,7 @@ services:
       createbucket:
         condition: service_completed_successfully
   db:
-    image: postgres:18-alpine
+    image: postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
     environment:
       POSTGRES_DB: ${DB_NAME:?DB_NAME must be set}
       POSTGRES_USER: ${DB_USER:?DB_USER must be set}
@@ -32,7 +32,7 @@ services:
       retries: 5
 
   minio:
-    image: pgsty/silo
+    image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z@sha256:03a0c8c46c8d171499b7a7765aaea4e868b1efa6c2706b792f863ceffcf3a293
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}
@@ -59,7 +59,7 @@ services:
       start_period: 5s
 
   createbucket:
-    image: pgsty/silo
+    image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z@sha256:03a0c8c46c8d171499b7a7765aaea4e868b1efa6c2706b792f863ceffcf3a293
     env_file:
       - .env
     environment:

@@ -116,7 +116,7 @@ WIP
 > Порт Django в Compose доступен только на loopback хоста. Не публикуйте его напрямую в интернет, пока Django доверяет заголовку `X-Forwarded-Proto`; публичный HTTPS-трафик должен идти через настроенный reverse proxy.
 
 > [!NOTE]
-> `STATIC_ROOT` указывает каталог для результата `collectstatic`. В репозитории не настроена раздача этого каталога через Caddy. Для продакшна также задайте `AWS_S3_PUBLIC_ENDPOINT_URL` как реально настроенный HTTPS-маршрут S3 API: адреса `localhost` и `minio` доступны только локально/из Docker. Маршрут MinIO и раздачу статики нужно проверить в конфигурации сервера до развёртывания.
+> Для production подготовлен отдельный Compose-файл с Gunicorn и Caddy: он раздаёт static-файлы, направляет HTTPS на Django и публикует S3 API по `s3.senio.dynv6.net`. Код клонируется и обновляется на сервере через Git, запуск Compose выполняется по SSH alias `senio`. Инструкции, требования к DNS и серверу, а также шаблон production-переменных описаны в [руководстве по развёртыванию](docs/deployment.md). Локальный `.env.example` для production не подходит.
 
 > [!WARNING]
 > Если volume `postgres_data` был создан предыдущей версией PostgreSQL, его данные несовместимы с PostgreSQL 18. В локальном окружении без нужных данных пересоздайте volume: `docker compose down -v`, затем снова выполните `docker compose up --build`. Команда удаляет локальные данные базы.
