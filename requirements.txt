@@ -1,4 +1,5 @@
 Django>=6.1.4,<6.2
+gunicorn>=23,<24
 # Linter, used in CI and locally via the web container (config in pyproject.toml)
 ruff>=0.17.6
 psycopg2-binary

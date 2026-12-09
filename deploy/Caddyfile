@@ -1,0 +1,16 @@
+senio.dynv6.net {
+	encode zstd gzip
+
+	handle_path /static/* {
+		root * /srv/static
+		file_server
+	}
+
+	handle {
+		reverse_proxy web:8000
+	}
+}
+
+s3.senio.dynv6.net {
+	reverse_proxy minio:9000
+}
