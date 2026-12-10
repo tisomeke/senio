@@ -38,12 +38,16 @@
 > [!TIP]
 > [link to english version](./docs/README.en.md)
 
+> [!IMPORTANT]
+> Сайт проекта: [senio.dynv6.net:14443](https://senio.dynv6.net:14443/)
+
 <br>
 
 ## Быстрые ссылки
 
 | Документ | О чём |
 |---|---|
+| [Сайт проекта](https://senio.dynv6.net:14443/) | развёрнутое приложение Senio |
 | [Аннотация проекта](docs/annotation.md) | снимок для жюри; может расходиться с текущим планом |
 | [План и статус](docs/ROADMAP.md) | MVP, порядок работ и открытые вопросы |
 | [User Stories](dev-docs/user-stories/US-MOC.md) | карта пользовательских историй |
