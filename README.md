@@ -65,7 +65,7 @@
 
 ## Стек технологий
 * **Backend**: Python, Django.
-* **Frontend**: Vanilla JS, Tailwind CSS, HTMX.
+* **Frontend**: Django Templates и Vanilla JS. HTMX и Tailwind CSS в коде пока не используются.
 * **Развертывание**: Docker.
 * **Данные**: PostgreSQL.
 * **Хранилище файлов**: S3-совместимое (Silo, форк MinIO), локально в Docker.
@@ -77,9 +77,13 @@ WIP
 ## Статус проекта
 Проект на ранней стадии. Готовы Django-скелет и Docker-окружение,
 каталог образовательных программ в админке, регистрация и вход, форма
-загрузки материала и выдача файлов по подписанным ссылкам. Публичных
-страниц каталога и материала пока нет. Актуальный статус и план — в
-[ROADMAP](docs/ROADMAP.md).
+загрузки материала, модерация в админке, публичные страницы каталога и
+материала, выдача файлов по подписанным ссылкам и подача жалоб.
+Публичный каталог `/catalog/` поддерживает поиск и фильтры по типу,
+формату, учебному году, курсу, семестру и дисциплине. Реализован сервис
+генерации проверочных вопросов по опубликованным материалам дисциплины
+(`materials/generation.py`); интерактивного прохождения экзамена пока
+нет. Актуальный статус и план — в [ROADMAP](docs/ROADMAP.md).
 
 ## Инструкция по настройке для разработчиков
 
@@ -111,12 +115,12 @@ WIP
 > Переменные `DB_NAME`, `DB_USER`, `DB_PASSWORD` из `.env` используются сервисом `db` в `compose.yaml` для создания базы данных PostgreSQL и Django для подключения к ней. Хост и порт Django берёт из `DB_HOST` и `DB_PORT` (`db` и `5432` в шаблоне).
 
 > [!IMPORTANT]
-> Шаблон `.env.example` предназначен для локальной разработки (`DEBUG=True`). Для продакшна задайте `DEBUG=False`, новый `SECRET_KEY`, реальные уникальные пароли и ключи, `ALLOWED_HOSTS` и `CSRF_TRUSTED_ORIGINS`. Значения списков в `.env` разделяются запятыми; для CSRF указываются origins со схемой, например `https://senio.dynv6.net`. За Caddy Django доверяет `X-Forwarded-Proto`; Caddy должен сам устанавливать этот заголовок. Для HTTPS задайте `SECURE_COOKIES=True`.
+> Шаблон `.env.example` предназначен для локальной разработки (`DEBUG=True`). Для продакшна задайте `DEBUG=False`, новый `SECRET_KEY`, реальные уникальные пароли и ключи, `ALLOWED_HOSTS` и `CSRF_TRUSTED_ORIGINS`. Значения списков в `.env` разделяются запятыми; для CSRF указываются origins со схемой и портом, например `https://senio.dynv6.net:14443`. За Caddy Django доверяет `X-Forwarded-Proto`; Caddy должен сам устанавливать этот заголовок. Для HTTPS задайте `SECURE_COOKIES=True`.
 
 > Порт Django в Compose доступен только на loopback хоста. Не публикуйте его напрямую в интернет, пока Django доверяет заголовку `X-Forwarded-Proto`; публичный HTTPS-трафик должен идти через настроенный reverse proxy.
 
 > [!NOTE]
-> Для production подготовлен отдельный Compose-файл с Gunicorn и Caddy: он раздаёт static-файлы, направляет HTTPS на Django и публикует S3 API по `s3.senio.dynv6.net`. Код клонируется и обновляется на сервере через Git, запуск Compose выполняется по SSH alias `senio`. Инструкции, требования к DNS и серверу, а также шаблон production-переменных описаны в [руководстве по развёртыванию](docs/deployment.md). Локальный `.env.example` для production не подходит.
+> Для production подготовлен отдельный Compose-файл с Gunicorn и Caddy: он раздаёт static-файлы, направляет HTTPS на Django и публикует S3 API. Публичные адреса — `https://senio.dynv6.net:14443` (приложение) и `https://s3.senio.dynv6.net:14443` (S3); сертификаты Caddy выпускает методом DNS-01 через Dynv6. Код клонируется и обновляется на сервере через Git, запуск Compose выполняется по SSH alias `senio`. Инструкции, требования к DNS и серверу, а также шаблон production-переменных описаны в [руководстве по развёртыванию](docs/deployment.md). Локальный `.env.example` для production не подходит.
 
 > [!WARNING]
 > Если volume `postgres_data` был создан предыдущей версией PostgreSQL, его данные несовместимы с PostgreSQL 18. В локальном окружении без нужных данных пересоздайте volume: `docker compose down -v`, затем снова выполните `docker compose up --build`. Команда удаляет локальные данные базы.
@@ -137,6 +141,17 @@ WIP
    Выберите университет, институт и программу в шапке. Кнопка «Перейти в каталог» открывает [учебный план и опубликованные материалы выбранной программы](http://localhost:8000/catalog/).
 
 При успешном запуске отобразится страница Senio.
+
+### Переменные окружения
+
+Шаблон `.env.example` описывает переменные для локального запуска; секреты храните только в локальном `.env`.
+
+- **Django**: `SECRET_KEY`, `DEBUG`, `SECURE_COOKIES`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`.
+- **База данных**: `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`.
+- **Объектное хранилище (S3/Silo)**: `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `AWS_STORAGE_BUCKET_NAME`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_S3_REGION_NAME`, `AWS_S3_ENDPOINT_URL`, `AWS_S3_PUBLIC_ENDPOINT_URL`, `AWS_QUERYSTRING_EXPIRE`.
+- **Генерация вопросов (ИИ)**: `AI_API_BASE_URL`, `AI_API_KEY`, `AI_MODEL`, `AI_TIMEOUT_SECONDS`, `AI_CONTEXT_CHARS`. Провайдер OpenAI-совместимый; если он не настроен, генерация использует локальный резервный алгоритм.
+
+Значения `AWS_ACCESS_KEY_ID` и `AWS_SECRET_ACCESS_KEY` должны совпадать с `MINIO_ROOT_USER` и `MINIO_ROOT_PASSWORD`.
 
 ### Административная панель
 
@@ -186,6 +201,8 @@ docker compose run --rm web python manage.py changepassword <username>
 `MINIO_ROOT_PASSWORD`, иначе Django не получит доступ к файлам. Без
 `AWS_STORAGE_BUCKET_NAME` приложение работает с локальным файловым
 хранилищем, а `createbucket` завершается без создания bucket.
+
+В production `AWS_S3_PUBLIC_ENDPOINT_URL` указывает на `https://s3.senio.dynv6.net:14443`, а операции с хранилищем идут по внутреннему `http://minio:9000`.
 
 Проверка, что хранилище доступно и bucket создан:
 
