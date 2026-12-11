@@ -72,7 +72,71 @@
 
 ## Архитектура
 
-WIP
+<details>
+<summary>Показать архитектуру</summary>
+
+```mermaid
+flowchart TB
+    subgraph CLIENT["Клиентский уровень"]
+        BROWSER["Браузер пользователя<br/>Django Templates · HTMX<br/>Vanilla JS · Tailwind CSS"]
+    end
+
+    subgraph PRODUCTION["Production: входной уровень"]
+        CADDY["Caddy<br/>HTTPS · Reverse Proxy<br/>Static Files"]
+    end
+
+    subgraph BACKEND["Backend: Django"]
+        DJANGO["Django Application<br/>Python 3.14 · Gunicorn (production)"]
+
+        ACCOUNTS["accounts<br/>Регистрация · Авторизация<br/>Профиль"]
+
+        CATALOG["catalog<br/>Университеты · Институты<br/>Программы · Дисциплины"]
+
+        MATERIALS["materials<br/>Загрузка · Модерация<br/>Публикация · Жалобы<br/>Просмотр · Скачивание"]
+
+        GENERATION["Question Generation<br/>Генерация тестовых вопросов<br/>Локальный fallback"]
+    end
+
+    subgraph STORAGE["Хранение данных"]
+        DB[("PostgreSQL 18<br/>Пользователи · Каталог<br/>Метаданные · Жалобы")]
+        SILO[("Silo (S3 API)<br/>Файлы учебных материалов")]
+        BUCKET["createbucket<br/>Инициализация bucket"]
+    end
+
+    AI["Внешний AI Provider<br/>OpenAI-compatible API"]
+
+    subgraph STATIC["Статические файлы"]
+        STATIC_VOLUME[("static_data<br/>collectstatic")]
+    end
+
+    BROWSER -->|"HTTPS"| CADDY
+    CADDY -->|"Динамические запросы"| DJANGO
+    CADDY -->|"/static/*"| STATIC_VOLUME
+
+    BROWSER -.->|"Разработка: HTTP :8000"| DJANGO
+
+    DJANGO --> ACCOUNTS
+    DJANGO --> CATALOG
+    DJANGO --> MATERIALS
+    MATERIALS --> GENERATION
+
+    ACCOUNTS --> DB
+    CATALOG --> DB
+    MATERIALS --> DB
+
+    MATERIALS -->|"Загрузка / Storage API"| SILO
+    MATERIALS -.->|"302 Redirect<br/>Подписанный URL"| BROWSER
+
+    BROWSER -->|"Запрос по подписанной ссылке"| CADDY
+    CADDY -->|"s3.senio.dynv6.net"| SILO
+
+    BROWSER -.->|"Разработка: localhost:9000"| SILO
+
+    BUCKET -->|"Создание bucket"| SILO
+
+    GENERATION -.->|"Опциональный API-запрос"| AI
+```
+</details>
 
 ## Статус проекта
 Проект на ранней стадии. Готовы Django-скелет и Docker-окружение,

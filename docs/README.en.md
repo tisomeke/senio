@@ -4,6 +4,7 @@
   
 <img src="../static/img/logo/logo.svg#gh-light-mode-only" alt="Senio logo" width="260">
 <img src="../static/img/logo/logo-dark-mode.svg#gh-dark-mode-only" alt="Senio logo" width="260">
+
 # SENIO
 A web library of educational materials,
 organized by educational programs and
@@ -70,7 +71,71 @@ their own materials for publication after moderation.
 
 ## Architecture
 
-WIP
+<details>
+<summary>Show architecture</summary>
+
+```mermaid
+flowchart TB
+    subgraph CLIENT["Client Layer"]
+        BROWSER["User Browser<br/>Django Templates · HTMX<br/>Vanilla JS · Tailwind CSS"]
+    end
+
+    subgraph PRODUCTION["Production: Edge Layer"]
+        CADDY["Caddy<br/>HTTPS · Reverse Proxy<br/>Static Files"]
+    end
+
+    subgraph BACKEND["Backend: Django"]
+        DJANGO["Django Application<br/>Python 3.14 · Gunicorn (production)"]
+
+        ACCOUNTS["accounts<br/>Registration · Authentication<br/>User Profile"]
+
+        CATALOG["catalog<br/>Universities · Institutes<br/>Programs · Disciplines"]
+
+        MATERIALS["materials<br/>Uploads · Moderation<br/>Publication · Reports<br/>Preview · Downloads"]
+
+        GENERATION["Question Generation<br/>Test Question Generation<br/>Local Fallback"]
+    end
+
+    subgraph STORAGE["Data Storage"]
+        DB[("PostgreSQL 18<br/>Users · Catalog<br/>Metadata · Reports")]
+        SILO[("Silo (S3 API)<br/>Educational Material Files")]
+        BUCKET["createbucket<br/>Bucket Initialization"]
+    end
+
+    AI["External AI Provider<br/>OpenAI-compatible API"]
+
+    subgraph STATIC["Static Files"]
+        STATIC_VOLUME[("static_data<br/>collectstatic")]
+    end
+
+    BROWSER -->|"HTTPS"| CADDY
+    CADDY -->|"Dynamic Requests"| DJANGO
+    CADDY -->|"/static/*"| STATIC_VOLUME
+
+    BROWSER -.->|"Development: HTTP :8000"| DJANGO
+
+    DJANGO --> ACCOUNTS
+    DJANGO --> CATALOG
+    DJANGO --> MATERIALS
+    MATERIALS --> GENERATION
+
+    ACCOUNTS --> DB
+    CATALOG --> DB
+    MATERIALS --> DB
+
+    MATERIALS -->|"Upload / Storage API"| SILO
+    MATERIALS -.->|"302 Redirect<br/>Signed URL"| BROWSER
+
+    BROWSER -->|"Signed URL Request"| CADDY
+    CADDY -->|"s3.senio.dynv6.net"| SILO
+
+    BROWSER -.->|"Development: localhost:9000"| SILO
+
+    BUCKET -->|"Create Bucket"| SILO
+
+    GENERATION -.->|"Optional API Request"| AI
+```
+</details>
 
 ## Project status
 The project is at an early stage. The Django skeleton and Docker
