@@ -72,6 +72,9 @@
 
 ## Архитектура
 
+<details>
+<summary>Показать архитектуру</summary>
+
 ```mermaid
 flowchart TB
     subgraph CLIENT["Клиентский уровень"]
@@ -133,6 +136,7 @@ flowchart TB
 
     GENERATION -.->|"Опциональный API-запрос"| AI
 ```
+</details>
 
 ## Статус проекта
 Проект на ранней стадии. Готовы Django-скелет и Docker-окружение,

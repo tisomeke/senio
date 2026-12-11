@@ -71,6 +71,9 @@ their own materials for publication after moderation.
 
 ## Architecture
 
+<details>
+<summary>Show architecture</summary>
+
 ```mermaid
 flowchart TB
     subgraph CLIENT["Client Layer"]
@@ -132,6 +135,7 @@ flowchart TB
 
     GENERATION -.->|"Optional API Request"| AI
 ```
+</details>
 
 ## Project status
 The project is at an early stage. The Django skeleton and Docker
