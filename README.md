@@ -19,7 +19,7 @@
 -->
 
 </div>
-<div>
+<div align="center">
 <!-- Бейджи -->
 
 <img src="https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white" alt="Python">
@@ -36,10 +36,7 @@
 <br>
 
 > [!TIP]
-> [link to english version](./docs/README.en.md)
-
-> [!IMPORTANT]
-> Сайт проекта: [senio.dynv6.net:14443](https://senio.dynv6.net:14443/)
+> *[Read in English](./docs/README.en.md)*
 
 <br>
 
@@ -47,11 +44,14 @@
 
 | Документ | О чём |
 |---|---|
-| [Сайт проекта](https://senio.dynv6.net:14443/) | развёрнутое приложение Senio |
+| [Карта документации](docs/MOC.md) | карта документации и источников истины |
 | [Аннотация проекта](docs/annotation.md) | снимок для жюри; может расходиться с текущим планом |
 | [План и статус](docs/ROADMAP.md) | MVP, порядок работ и открытые вопросы |
+| [Развёртывание](docs/deployment.md) | production-развёртывание через Docker Compose, Caddy и SSH |
+| [Дизайн-система](docs/design-system.md) | визуальное направление интерфейса |
 | [User Stories](dev-docs/user-stories/US-MOC.md) | карта пользовательских историй |
 | [Git Workflow](dev-docs/git-workflow.md) | правила веток, коммитов, Pull Request и ревью |
+| [Инструкции для ИИ-агентов](AGENTS.md) | правила и подтверждённое состояние для ИИ-агентов |
 
 <br>
 
@@ -89,7 +89,8 @@ WIP
 (`materials/generation.py`); интерактивного прохождения экзамена пока
 нет. Актуальный статус и план — в [ROADMAP](docs/ROADMAP.md).
 
-## Инструкция по настройке для разработчиков
+<details>
+<summary>Инструкция по настройке для разработчиков</summary>
 
 ### Требования
 
@@ -97,7 +98,7 @@ WIP
 - Docker
 - Docker Compose
 
-### Установка
+### Локальный запуск
 
 1. Клонируйте репозиторий и перейдите в его директорию.
 2. Создайте `.env` из шаблона:
@@ -112,22 +113,10 @@ WIP
     python3 -c 'import secrets; print(secrets.token_urlsafe(50))'
     ```
 
-> [!IMPORTANT]
-> Важно: каждый разработчик создаёт свой .env; ключи нельзя раскрывать в git.
-
-> [!NOTE]
-> Переменные `DB_NAME`, `DB_USER`, `DB_PASSWORD` из `.env` используются сервисом `db` в `compose.yaml` для создания базы данных PostgreSQL и Django для подключения к ней. Хост и порт Django берёт из `DB_HOST` и `DB_PORT` (`db` и `5432` в шаблоне).
-
-> [!IMPORTANT]
-> Шаблон `.env.example` предназначен для локальной разработки (`DEBUG=True`). Для продакшна задайте `DEBUG=False`, новый `SECRET_KEY`, реальные уникальные пароли и ключи, `ALLOWED_HOSTS` и `CSRF_TRUSTED_ORIGINS`. Значения списков в `.env` разделяются запятыми; для CSRF указываются origins со схемой и портом, например `https://senio.dynv6.net:14443`. За Caddy Django доверяет `X-Forwarded-Proto`; Caddy должен сам устанавливать этот заголовок. Для HTTPS задайте `SECURE_COOKIES=True`.
-
 > Порт Django в Compose доступен только на loopback хоста. Не публикуйте его напрямую в интернет, пока Django доверяет заголовку `X-Forwarded-Proto`; публичный HTTPS-трафик должен идти через настроенный reverse proxy.
 
 > [!NOTE]
-> Для production подготовлен отдельный Compose-файл с Gunicorn и Caddy: он раздаёт static-файлы, направляет HTTPS на Django и публикует S3 API. Публичные адреса — `https://senio.dynv6.net:14443` (приложение) и `https://s3.senio.dynv6.net:14443` (S3); сертификаты Caddy выпускает методом DNS-01 через Dynv6. Код клонируется и обновляется на сервере через Git, запуск Compose выполняется по SSH alias `senio`. Инструкции, требования к DNS и серверу, а также шаблон production-переменных описаны в [руководстве по развёртыванию](docs/deployment.md). Локальный `.env.example` для production не подходит.
-
-> [!WARNING]
-> Если volume `postgres_data` был создан предыдущей версией PostgreSQL, его данные несовместимы с PostgreSQL 18. В локальном окружении без нужных данных пересоздайте volume: `docker compose down -v`, затем снова выполните `docker compose up --build`. Команда удаляет локальные данные базы.
+> Развёртывание в production описано в [руководстве по развёртыванию](docs/deployment.md).
 
 4. Соберите образ и запустите приложение:
 
@@ -160,7 +149,7 @@ WIP
 ### Административная панель
 
 Админка Django доступна по адресу
-[http://localhost:8000/admin/](http://localhost:8000/admin/). Чтобы войти,
+http://localhost:8000/admin/. Чтобы войти,
 создайте суперпользователя:
 
 ```bash
@@ -272,6 +261,8 @@ docker compose run --rm web python manage.py check
 ```bash
 docker compose run --rm web ruff check .
 ```
+
+</details>
 
 ## Лицензия
 [**MIT**](LICENSE)
