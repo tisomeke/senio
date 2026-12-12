@@ -6,4 +6,4 @@ psycopg2-binary
 django-storages[s3]
 boto3
 # PDF text extraction for Mock Exam material analysis
-pypdf>=5,<7
+pypdf>=7.3.1,<8
