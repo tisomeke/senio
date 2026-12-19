@@ -1,7 +1,7 @@
 Django>=6.1.4,<6.2
 gunicorn>=23,<24
 # Linter, used in CI and locally via the web container (config in pyproject.toml)
-ruff>=0.17.6
+ruff>=0.17.7
 psycopg2-binary
 django-storages[s3]
 boto3
